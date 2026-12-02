@@ -1,53 +1,42 @@
 /**
  * GHANEM FURNITURE
- * Cinematic Scroll-Driven Hero Motion with WebP Image Sequence & GSAP ScrollTrigger
+ * Cinematic Scroll-Driven Hero Motion (Sticky Stage + Canvas Frame Sequence + 3 Clean Text Stages)
  * 
- * Features:
- * - Instant Poster Visibility: hero-poster.webp displays immediately via HTML/CSS (zero delay/blank space)
- * - Canvas paints frame 1 and smoothly reveals via .is-ready class
- * - Nearest-Loaded Frame Fallback: scrub never clears to black even if frames are loading
- * - High-DPI canvas rendering with 'object-fit: cover' mathematics
- * - Responsive sequence selection (120 frames desktop / 60 frames mobile)
- * - Configurable sequence paths via window.HERO_MOTION_CONFIG
- * - Smooth GSAP ScrollTrigger pin + scrub sync
- * - Progressive chunk preloading with sleek luxury gold progress indicator
- * - Full prefers-reduced-motion support (graceful static fallback)
- * - Safe fallback: if frames fail or GSAP is blocked, resets to static hero with zero layout shifts
- * - Fully RTL and multilingual compatible
+ * Architecture:
+ * - section.hero.hero-scroll (height: 400vh) with .hero-stage (position: sticky; top: 0; height: 100vh)
+ * - Pure CSS sticky eliminates GSAP position:fixed/pin-spacer conflicts in RTL & LTR
+ * - Canvas sized dynamically using devicePixelRatio on load & resize, drawn with centered cover math
+ * - 3 non-overlapping narrative text stages (opacity 0 <-> 1):
+ *   Stage 1 (0%..27%): Headline + Heritage Badge + CTAs
+ *   Stage 2 (43%..62%): Trust Stats (+30, +1500, 100%, 24/7)
+ *   Stage 3 (74%..100%): Discovery & Consultation Invitation
+ * - Fallback mode on mobile (<=768px), prefers-reduced-motion, or failed frames: static hero-poster.webp
  */
 
 (function () {
   'use strict';
 
-  // 1. Config (Can be overridden by siteSettings in future phases)
   const DEFAULT_CONFIG = {
     desktop: {
       framesCount: 120,
       framePath: function (index) {
         return 'images/hero-frames/desktop/frame-' + String(index).padStart(3, '0') + '.webp';
-      },
-      fps: 12,
-      width: 1280,
-      height: 720
+      }
     },
     mobile: {
       framesCount: 60,
       framePath: function (index) {
         return 'images/hero-frames/mobile/frame-' + String(index).padStart(3, '0') + '.webp';
-      },
-      fps: 6,
-      width: 720,
-      height: 405
+      }
     },
-    fallbackPoster: 'images/hero-poster.webp',
-    scrollDistance: '220vh'
+    fallbackPoster: 'images/hero-poster.webp'
   };
 
   const config = Object.assign({}, DEFAULT_CONFIG, window.HERO_MOTION_CONFIG || {});
 
   function initHeroScroll() {
     const heroSection = document.getElementById('heroMotionSection');
-    const heroContainer = document.getElementById('heroPinnedContainer');
+    const heroStage = document.getElementById('heroStage');
     const canvas = document.getElementById('heroCanvas');
     const fallbackPic = document.getElementById('heroFallbackPicture');
     const fallbackImg = document.getElementById('heroFallbackImg');
@@ -55,78 +44,109 @@
     const preloaderBar = document.getElementById('heroPreloaderBar');
     const scrollPrompt = document.getElementById('heroScrollPrompt');
 
-    if (!heroSection || !heroContainer || !canvas) {
+    const stage1 = document.getElementById('heroStage1');
+    const stage2 = document.getElementById('heroStage2');
+    const stage3 = document.getElementById('heroStage3');
+
+    if (!heroSection || !heroStage || !canvas) {
+      return;
+    }
+
+    // Measure fixed header height so content padding always stays perfectly centered below header
+    function updateHeaderDimensions() {
+      const headerWrap = document.getElementById('siteHeaderWrap');
+      const topBar = document.querySelector('.top-bar');
+      const siteHeader = document.querySelector('.site-header');
+      let total = 0;
+
+      if (headerWrap) {
+        total = headerWrap.offsetHeight;
+      } else {
+        if (topBar && window.getComputedStyle(topBar).display !== 'none') {
+          total += topBar.offsetHeight;
+        }
+        if (siteHeader && window.getComputedStyle(siteHeader).display !== 'none') {
+          total += siteHeader.offsetHeight;
+        }
+      }
+
+      if (total > 0) {
+        document.documentElement.style.setProperty('--header-total-height', total + 'px');
+      }
+      return total || (window.innerWidth <= 768 ? 67 : 142);
+    }
+
+    updateHeaderDimensions();
+
+    function activateStaticFallback(reason) {
+      if (reason) {
+        console.info('[hero-scroll] Static fallback active:', reason);
+      }
+      if (preloader) preloader.classList.add('done');
+      heroSection.classList.add('motion-fallback-active');
+      if (fallbackPic) fallbackPic.classList.remove('hidden');
+
+      if (typeof ScrollTrigger !== 'undefined') {
+        ScrollTrigger.getAll().forEach(function (st) {
+          if (st.vars && st.vars.trigger === heroSection) {
+            st.kill();
+          }
+        });
+      }
+      // Reset any GSAP inline styles on stages so static CSS layout applies cleanly
+      [stage1, stage2, stage3].forEach(function (el) {
+        if (el) el.removeAttribute('style');
+      });
+    }
+
+    // Requirement 7: Static hero-poster.webp fallback on mobile (<= 768px) or prefers-reduced-motion
+    const isMobileViewport = window.innerWidth <= 768;
+    const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    if (isMobileViewport || prefersReducedMotion) {
+      activateStaticFallback(isMobileViewport ? 'mobile viewport' : 'prefers-reduced-motion');
+      window.addEventListener('resize', updateHeaderDimensions, { passive: true });
+      window.addEventListener('languageChanged', function () {
+        requestAnimationFrame(updateHeaderDimensions);
+      });
       return;
     }
 
     const ctx = canvas.getContext('2d');
     if (!ctx) {
-      console.warn('[hero-scroll] Canvas 2D context not supported. Fallback poster active.');
-      heroSection.style.height = 'auto';
-      heroSection.classList.add('reduced-motion');
+      activateStaticFallback('no 2D canvas context');
       return;
     }
 
-    // Check prefers-reduced-motion
-    const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (prefersReducedMotion) {
-      console.info('[hero-scroll] prefers-reduced-motion detected: using static hero display.');
-      heroSection.style.height = 'auto';
-      heroSection.classList.add('reduced-motion');
-      return;
-    }
-
-    // Determine profile
-    const isMobile = window.innerWidth <= 768;
-    const currentProfile = isMobile ? config.mobile : config.desktop;
+    const currentProfile = config.desktop;
     const totalFrames = currentProfile.framesCount;
-
-    // Dynamically calculate header & top-bar height for exact viewport adaptation
-    function updateHeaderDimensions() {
-      const topBar = document.querySelector('.top-bar');
-      const siteHeader = document.querySelector('.site-header');
-      let total = 0;
-      if (topBar && window.getComputedStyle(topBar).display !== 'none') {
-        total += topBar.offsetHeight;
-      }
-      if (siteHeader && window.getComputedStyle(siteHeader).display !== 'none') {
-        total += siteHeader.offsetHeight;
-      }
-      if (total > 0) {
-        document.documentElement.style.setProperty('--header-total-height', total + 'px');
-      }
-      return {
-        total: total || 142,
-        headerHeight: siteHeader ? siteHeader.offsetHeight : 96
-      };
-    }
-
-    updateHeaderDimensions();
-
-    // Cache of Image objects
     const images = new Array(totalFrames);
     let loadedCount = 0;
     let currentRenderedIndex = -1;
+    let scrollTriggerInstance = null;
 
-    // Canvas sizing with DPR
+    // Canvas sizing strictly synchronized with heroStage * DPR
     function resizeCanvas() {
-      const rect = heroContainer.getBoundingClientRect();
-      const dpr = Math.min(window.devicePixelRatio || 1, 2); // Cap at 2 for mobile performance
-      
-      const displayWidth = rect.width || window.innerWidth;
-      const displayHeight = rect.height || window.innerHeight;
+      const rect = heroStage.getBoundingClientRect();
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const displayWidth = Math.max(1, Math.round(rect.width || window.innerWidth));
+      const displayHeight = Math.max(1, Math.round(rect.height || window.innerHeight));
+      const targetWidth = Math.round(displayWidth * dpr);
+      const targetHeight = Math.round(displayHeight * dpr);
 
-      if (canvas.width !== displayWidth * dpr || canvas.height !== displayHeight * dpr) {
-        canvas.width = displayWidth * dpr;
-        canvas.height = displayHeight * dpr;
+      if (canvas.width !== targetWidth || canvas.height !== targetHeight) {
+        canvas.width = targetWidth;
+        canvas.height = targetHeight;
       }
 
       if (currentRenderedIndex > 0) {
         renderFrame(currentRenderedIndex);
+      } else if (fallbackImg && fallbackImg.complete && fallbackImg.naturalWidth > 0) {
+        drawImageCover(fallbackImg);
       }
     }
 
-    // Draw image maintaining aspect ratio (cover mode)
+    // Centered object-fit: cover canvas drawing math
     function drawImageCover(img) {
       if (!img || !img.complete || img.naturalWidth === 0) return;
 
@@ -154,32 +174,29 @@
         offsetY = 0;
       }
 
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.clearRect(0, 0, cw, ch);
       ctx.drawImage(img, offsetX, offsetY, drawWidth, drawHeight);
     }
 
-    // Find closest loaded frame if requested index is still downloading
     function getBestAvailableImage(targetIndex) {
       const clampedIndex = Math.max(1, Math.min(totalFrames, targetIndex));
       if (images[clampedIndex - 1] && images[clampedIndex - 1].complete && images[clampedIndex - 1].naturalWidth > 0) {
         return { img: images[clampedIndex - 1], index: clampedIndex };
       }
 
-      // Look backward for nearest loaded frame
       for (let i = clampedIndex - 2; i >= 0; i--) {
         if (images[i] && images[i].complete && images[i].naturalWidth > 0) {
           return { img: images[i], index: i + 1 };
         }
       }
 
-      // Look forward
       for (let i = clampedIndex; i < totalFrames; i++) {
         if (images[i] && images[i].complete && images[i].naturalWidth > 0) {
           return { img: images[i], index: i + 1 };
         }
       }
 
-      // Fallback to initial DOM poster image
       if (fallbackImg && fallbackImg.complete && fallbackImg.naturalWidth > 0) {
         return { img: fallbackImg, index: 1 };
       }
@@ -193,12 +210,10 @@
         drawImageCover(best.img);
         currentRenderedIndex = best.index;
 
-        // Reveal canvas smoothly
         if (!canvas.classList.contains('is-ready')) {
           canvas.classList.add('is-ready');
         }
 
-        // Hide fallback once canvas has taken over
         if (fallbackPic && !fallbackPic.classList.contains('hidden')) {
           setTimeout(function () {
             if (canvas.classList.contains('is-ready')) {
@@ -209,7 +224,6 @@
       }
     }
 
-    // Update luxury progress bar
     function updateProgress(loaded, total) {
       if (!preloaderBar) return;
       const percent = Math.min(100, Math.round((loaded / total) * 100));
@@ -218,11 +232,13 @@
       if (percent >= 100) {
         setTimeout(function () {
           if (preloader) preloader.classList.add('done');
-        }, 300);
+          if (typeof ScrollTrigger !== 'undefined') {
+            ScrollTrigger.refresh();
+          }
+        }, 250);
       }
     }
 
-    // Preload an image promise
     function loadImage(index) {
       return new Promise(function (resolve, reject) {
         const img = new Image();
@@ -240,47 +256,28 @@
       });
     }
 
-    // Setup canvas and dimensions immediately
-    function onResize() {
-      updateHeaderDimensions();
-      resizeCanvas();
-      if (typeof ScrollTrigger !== 'undefined') {
-        ScrollTrigger.refresh();
-      }
-    }
+    // Immediate canvas setup & poster draw
     resizeCanvas();
-    window.addEventListener('resize', onResize, { passive: true });
-
-    // Step 0: Immediate visual check from preloaded poster in DOM
     if (fallbackImg && fallbackImg.complete && fallbackImg.naturalWidth > 0) {
       drawImageCover(fallbackImg);
       canvas.classList.add('is-ready');
     }
 
-    // Step 1: Preload Frame 1 immediately
-    loadImage(1).then(function (firstImg) {
+    // Load Frame 1 then setup ScrollTrigger + stream remaining frames
+    loadImage(1).then(function () {
       renderFrame(1);
-
-      // Initialize GSAP ScrollTrigger after first frame is safely ready
       setupScrollTrigger();
-
-      // Step 2: Progressively load remaining frames
       loadRemainingFrames();
-    }).catch(function (err) {
-      console.warn('[hero-scroll] Could not load initial frame. Keeping static poster image.', err);
-      if (preloader) preloader.classList.add('done');
-      heroSection.style.height = 'auto';
-      heroSection.classList.add('motion-fallback-active');
+    }).catch(function () {
+      activateStaticFallback('failed to load initial hero frame');
     });
 
-    // Progressive loader in controlled chunks
     function loadRemainingFrames() {
       let nextIndex = 2;
-      const CHUNK_SIZE = 6;
+      const CHUNK_SIZE = 8;
 
       function loadNextBatch() {
         if (nextIndex > totalFrames) return;
-
         const promises = [];
         for (let i = 0; i < CHUNK_SIZE && nextIndex <= totalFrames; i++, nextIndex++) {
           promises.push(loadImage(nextIndex).catch(function () {}));
@@ -289,9 +286,9 @@
         Promise.all(promises).then(function () {
           if (nextIndex <= totalFrames) {
             if (window.requestIdleCallback) {
-              window.requestIdleCallback(loadNextBatch, { timeout: 150 });
+              window.requestIdleCallback(loadNextBatch, { timeout: 120 });
             } else {
-              setTimeout(loadNextBatch, 25);
+              setTimeout(loadNextBatch, 20);
             }
           }
         });
@@ -300,40 +297,31 @@
       loadNextBatch();
     }
 
-    // Step 3: Setup GSAP Timeline with ScrollTrigger
     function setupScrollTrigger() {
       if (typeof gsap === 'undefined' || typeof ScrollTrigger === 'undefined') {
-        console.warn('[hero-scroll] GSAP/ScrollTrigger not loaded. Keeping static hero.');
-        heroSection.style.height = 'auto';
-        heroSection.classList.add('reduced-motion');
+        activateStaticFallback('GSAP/ScrollTrigger unavailable');
         return;
       }
 
       gsap.registerPlugin(ScrollTrigger);
 
       const motionSeq = { frame: 1 };
-      const badge = document.getElementById('heroBadge');
-      const title = document.getElementById('heroTitle');
-      const desc = document.getElementById('heroDesc');
-      const cta = document.getElementById('heroCta');
-      const stats = document.getElementById('heroStats');
 
-      const header = document.querySelector('.site-header');
-      const headerHeight = header ? header.offsetHeight : 96;
+      // Initialize clean explicit stage states (mutually exclusive opacity 0 <-> 1)
+      if (stage1) gsap.set(stage1, { autoAlpha: 1, y: 0 });
+      if (stage2) gsap.set(stage2, { autoAlpha: 0, y: 24 });
+      if (stage3) gsap.set(stage3, { autoAlpha: 0, y: 24 });
 
-      // Main ScrollTrigger Timeline
       const tl = gsap.timeline({
         scrollTrigger: {
           trigger: heroSection,
-          start: 'top top+=' + headerHeight,
+          start: 'top top',
           end: 'bottom bottom',
-          scrub: 0.5,
-          pin: heroContainer,
-          anticipatePin: 1,
-          pinSpacing: true,
+          scrub: 0.12,
+          invalidateOnRefresh: true,
           onUpdate: function (self) {
             if (scrollPrompt) {
-              if (self.progress > 0.04) {
+              if (self.progress > 0.05) {
                 scrollPrompt.classList.add('scrolled-away');
               } else {
                 scrollPrompt.classList.remove('scrolled-away');
@@ -343,7 +331,9 @@
         }
       });
 
-      // Frame scrubbing across total duration
+      scrollTriggerInstance = tl.scrollTrigger;
+
+      // Scrub video frames evenly across full 0 -> 1 scroll progress
       tl.to(motionSeq, {
         frame: totalFrames,
         ease: 'none',
@@ -353,39 +343,91 @@
         }
       }, 0);
 
-      // Phase 1: Badge, Title & Desc fade & translate gracefully
-      if (badge && title && desc) {
-        tl.to([badge, title, desc], {
-          y: -35,
-          opacity: 0,
-          ease: 'power1.out',
-          duration: 0.35,
-          stagger: 0.04
-        }, 0.15);
+      // Stage 1: Holds crisp opacity 1 from 0% to 27%, fades cleanly out 27% -> 34%
+      if (stage1) {
+        tl.to(stage1, {
+          autoAlpha: 0,
+          y: -24,
+          ease: 'power2.in',
+          duration: 0.07
+        }, 0.27);
       }
 
-      // Phase 2: CTA & Stats bar stay readable, then gently fade as camera explores kitchen
-      if (cta && stats) {
-        tl.to(cta, {
-          y: -25,
-          opacity: 0,
-          ease: 'power1.out',
-          duration: 0.3
-        }, 0.35);
+      // Stage 2 (Stats): Fades in 36% -> 43%, holds crisp opacity 1 through 50% until 62%, fades out 62% -> 68%
+      if (stage2) {
+        tl.fromTo(stage2,
+          { autoAlpha: 0, y: 24 },
+          { autoAlpha: 1, y: 0, ease: 'power2.out', duration: 0.07 },
+          0.36
+        );
+        tl.to(stage2, {
+          autoAlpha: 0,
+          y: -24,
+          ease: 'power2.in',
+          duration: 0.06
+        }, 0.62);
+      }
 
-        tl.to(stats, {
-          y: -20,
-          opacity: 0,
-          ease: 'power1.out',
-          duration: 0.35
-        }, 0.45);
+      // Stage 3 (Explore Invitation): Fades in 70% -> 74%, holds crisp opacity 1 through 75% and 100%
+      if (stage3) {
+        tl.fromTo(stage3,
+          { autoAlpha: 0, y: 24 },
+          { autoAlpha: 1, y: 0, ease: 'power2.out', duration: 0.04 },
+          0.70
+        );
       }
 
       ScrollTrigger.refresh();
     }
+
+    // Refresh handlers: fonts, resize, and language switch (Requirement 6)
+    if (document.fonts && document.fonts.ready) {
+      document.fonts.ready.then(function () {
+        updateHeaderDimensions();
+        resizeCanvas();
+        if (typeof ScrollTrigger !== 'undefined') {
+          ScrollTrigger.refresh();
+        }
+      });
+    }
+
+    let resizeTimer = null;
+    window.addEventListener('resize', function () {
+      updateHeaderDimensions();
+
+      if (window.innerWidth <= 768) {
+        activateStaticFallback('resized to mobile');
+        return;
+      }
+
+      if (heroSection.classList.contains('motion-fallback-active') && window.innerWidth > 768 && !prefersReducedMotion) {
+        // Re-enable desktop scroll mode if resized back above 768px
+        heroSection.classList.remove('motion-fallback-active');
+        if (!scrollTriggerInstance) {
+          setupScrollTrigger();
+        }
+      }
+
+      resizeCanvas();
+      clearTimeout(resizeTimer);
+      resizeTimer = setTimeout(function () {
+        if (typeof ScrollTrigger !== 'undefined') {
+          ScrollTrigger.refresh();
+        }
+      }, 120);
+    }, { passive: true });
+
+    window.addEventListener('languageChanged', function () {
+      requestAnimationFrame(function () {
+        updateHeaderDimensions();
+        resizeCanvas();
+        if (typeof ScrollTrigger !== 'undefined') {
+          ScrollTrigger.refresh();
+        }
+      });
+    });
   }
 
-  // Auto-init on DOMContentLoaded
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', initHeroScroll);
   } else {
