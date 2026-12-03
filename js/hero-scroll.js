@@ -1,16 +1,19 @@
 /**
  * GHANEM FURNITURE
- * Cinematic Scroll-Driven Hero Motion (Sticky Stage + Canvas Frame Sequence + 3 Clean Text Stages)
+ * Cinematic Scroll-Driven Hero Motion (Desktop & Lightweight Mobile 9:16)
  * 
  * Architecture:
- * - section.hero.hero-scroll (height: 400vh) with .hero-stage (position: sticky; top: 0; height: 100vh)
- * - Pure CSS sticky eliminates GSAP position:fixed/pin-spacer conflicts in RTL & LTR
- * - Canvas sized dynamically using devicePixelRatio on load & resize, drawn with centered cover math
- * - 3 non-overlapping narrative text stages (opacity 0 <-> 1):
- *   Stage 1 (0%..27%): Headline + Heritage Badge + CTAs
- *   Stage 2 (43%..62%): Trust Stats (+30, +1500, 100%, 24/7)
- *   Stage 3 (74%..100%): Discovery & Consultation Invitation
- * - Fallback mode on mobile (<=768px), prefers-reduced-motion, or failed frames: static hero-poster.webp
+ * - section.hero.hero-scroll (400vh desktop, 300svh mobile) + .hero-stage (sticky, 100svh)
+ * - Responsive sequence selection via matchMedia('(max-width: 768px)'):
+ *   - Mobile (<=768px): 60 vertical 9:16 frames (540x960 WebP, ~1.24MB) in images/hero-frames-mobile/
+ *     with automatic fallback to desktop 16:9 frames (via object-fit: cover) if mobile frames are missing
+ *   - Desktop (>768px): 120 frames (1280x720 WebP) in images/hero-frames/desktop/
+ * - Progressive loading: Frame 1 paints immediately over poster, first 8 frames prioritized,
+ *   remaining frames loaded in background via requestIdleCallback
+ * - Mobile browser resilience: ScrollTrigger.config({ ignoreMobileResize: true }),
+ *   canvas/ScrollTrigger only refresh on width change or orientationchange (ignoring URL bar height shifts)
+ * - Static fallback triggered ONLY on: prefers-reduced-motion, navigator.connection.saveData,
+ *   2g/slow-2g connection, or frame load failure
  */
 
 (function () {
@@ -26,10 +29,17 @@
     mobile: {
       framesCount: 60,
       framePath: function (index) {
-        return 'images/hero-frames/mobile/frame-' + String(index).padStart(3, '0') + '.webp';
+        return 'images/hero-frames-mobile/frame-' + String(index).padStart(3, '0') + '.webp';
       }
     },
-    fallbackPoster: 'images/hero-poster.webp'
+    desktopFallbackFromMobile: {
+      framesCount: 60,
+      framePath: function (index) {
+        // Sample every 2nd desktop frame if vertical mobile frames are unavailable
+        const desktopIdx = Math.min(120, (index - 1) * 2 + 1);
+        return 'images/hero-frames/desktop/frame-' + String(desktopIdx).padStart(3, '0') + '.webp';
+      }
+    }
   };
 
   const config = Object.assign({}, DEFAULT_CONFIG, window.HERO_MOTION_CONFIG || {});
@@ -52,7 +62,6 @@
       return;
     }
 
-    // Measure fixed header height so content padding always stays perfectly centered below header
     function updateHeaderDimensions() {
       const headerWrap = document.getElementById('siteHeaderWrap');
       const topBar = document.querySelector('.top-bar');
@@ -93,19 +102,24 @@
           }
         });
       }
-      // Reset any GSAP inline styles on stages so static CSS layout applies cleanly
       [stage1, stage2, stage3].forEach(function (el) {
         if (el) el.removeAttribute('style');
       });
     }
 
-    // Requirement 7: Static hero-poster.webp fallback on mobile (<= 768px) or prefers-reduced-motion
-    const isMobileViewport = window.innerWidth <= 768;
+    // Strict fallback conditions only:
+    // 1. prefers-reduced-motion
+    // 2. navigator.connection.saveData
+    // 3. 2g / slow-2g network
     const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const conn = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
+    const saveData = !!(conn && conn.saveData);
+    const slowConnection = !!(conn && (conn.effectiveType === '2g' || conn.effectiveType === 'slow-2g'));
 
-    if (isMobileViewport || prefersReducedMotion) {
-      activateStaticFallback(isMobileViewport ? 'mobile viewport' : 'prefers-reduced-motion');
-      window.addEventListener('resize', updateHeaderDimensions, { passive: true });
+    if (prefersReducedMotion || saveData || slowConnection) {
+      const reason = prefersReducedMotion ? 'prefers-reduced-motion' : (saveData ? 'saveData enabled' : 'slow network (' + conn.effectiveType + ')');
+      activateStaticFallback(reason);
+      window.addEventListener('orientationchange', updateHeaderDimensions, { passive: true });
       window.addEventListener('languageChanged', function () {
         requestAnimationFrame(updateHeaderDimensions);
       });
@@ -118,17 +132,20 @@
       return;
     }
 
-    const currentProfile = config.desktop;
-    const totalFrames = currentProfile.framesCount;
-    const images = new Array(totalFrames);
+    // Profile selection via matchMedia
+    const mobileMQ = window.matchMedia('(max-width: 768px)');
+    let isMobileMode = mobileMQ.matches;
+    let currentProfile = isMobileMode ? config.mobile : config.desktop;
+    let totalFrames = currentProfile.framesCount;
+    let images = new Array(totalFrames);
     let loadedCount = 0;
     let currentRenderedIndex = -1;
     let scrollTriggerInstance = null;
+    let lastWidth = window.innerWidth;
 
-    // Canvas sizing strictly synchronized with heroStage * DPR
     function resizeCanvas() {
       const rect = heroStage.getBoundingClientRect();
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const dpr = Math.min(window.devicePixelRatio || 1, 2); // Cap DPR at 2 for mobile memory safety
       const displayWidth = Math.max(1, Math.round(rect.width || window.innerWidth));
       const displayHeight = Math.max(1, Math.round(rect.height || window.innerHeight));
       const targetWidth = Math.round(displayWidth * dpr);
@@ -219,7 +236,7 @@
             if (canvas.classList.contains('is-ready')) {
               fallbackPic.classList.add('hidden');
             }
-          }, 200);
+          }, 180);
         }
       }
     }
@@ -232,9 +249,6 @@
       if (percent >= 100) {
         setTimeout(function () {
           if (preloader) preloader.classList.add('done');
-          if (typeof ScrollTrigger !== 'undefined') {
-            ScrollTrigger.refresh();
-          }
         }, 250);
       }
     }
@@ -242,6 +256,7 @@
     function loadImage(index) {
       return new Promise(function (resolve, reject) {
         const img = new Image();
+        img.decoding = 'async';
         img.src = currentProfile.framePath(index);
         img.onload = function () {
           images[index - 1] = img;
@@ -263,18 +278,49 @@
       canvas.classList.add('is-ready');
     }
 
-    // Load Frame 1 then setup ScrollTrigger + stream remaining frames
-    loadImage(1).then(function () {
-      renderFrame(1);
-      setupScrollTrigger();
-      loadRemainingFrames();
-    }).catch(function () {
-      activateStaticFallback('failed to load initial hero frame');
-    });
+    // Priority Loading:
+    // 1. Load Frame 1 immediately and initialize ScrollTrigger right away
+    // 2. Load Frames 2..8 immediately in parallel
+    // 3. Stream remaining frames (9..totalFrames) lazily in idle callbacks
+    function startFrameSequence() {
+      loadImage(1).then(function () {
+        renderFrame(1);
+        setupScrollTrigger();
+        loadPriorityInitialFrames();
+      }).catch(function () {
+        if (isMobileMode && currentProfile !== config.desktopFallbackFromMobile) {
+          console.info('[hero-scroll] Vertical mobile frames unavailable, falling back to desktop frames with cover fit.');
+          currentProfile = config.desktopFallbackFromMobile;
+          totalFrames = currentProfile.framesCount;
+          images = new Array(totalFrames);
+          loadedCount = 0;
+          loadImage(1).then(function () {
+            renderFrame(1);
+            setupScrollTrigger();
+            loadPriorityInitialFrames();
+          }).catch(function () {
+            activateStaticFallback('failed to load initial frames');
+          });
+        } else {
+          activateStaticFallback('failed to load initial frame');
+        }
+      });
+    }
 
-    function loadRemainingFrames() {
-      let nextIndex = 2;
-      const CHUNK_SIZE = 8;
+    function loadPriorityInitialFrames() {
+      const initialLimit = Math.min(8, totalFrames);
+      const priorityPromises = [];
+      for (let i = 2; i <= initialLimit; i++) {
+        priorityPromises.push(loadImage(i).catch(function () {}));
+      }
+      Promise.all(priorityPromises).then(function () {
+        loadRemainingFrames(initialLimit + 1);
+      });
+    }
+
+    function loadRemainingFrames(startIndex) {
+      let nextIndex = startIndex;
+      const CHUNK_SIZE = 4;
 
       function loadNextBatch() {
         if (nextIndex > totalFrames) return;
@@ -286,15 +332,19 @@
         Promise.all(promises).then(function () {
           if (nextIndex <= totalFrames) {
             if (window.requestIdleCallback) {
-              window.requestIdleCallback(loadNextBatch, { timeout: 120 });
+              window.requestIdleCallback(loadNextBatch, { timeout: 200 });
             } else {
-              setTimeout(loadNextBatch, 20);
+              setTimeout(loadNextBatch, 30);
             }
           }
         });
       }
 
-      loadNextBatch();
+      if (window.requestIdleCallback) {
+        window.requestIdleCallback(loadNextBatch, { timeout: 200 });
+      } else {
+        setTimeout(loadNextBatch, 30);
+      }
     }
 
     function setupScrollTrigger() {
@@ -304,10 +354,15 @@
       }
 
       gsap.registerPlugin(ScrollTrigger);
+      // Prevent mobile URL bar show/hide from triggering unwanted ScrollTrigger refreshes
+      ScrollTrigger.config({ ignoreMobileResize: true });
+
+      if (scrollTriggerInstance) {
+        scrollTriggerInstance.kill();
+      }
 
       const motionSeq = { frame: 1 };
 
-      // Initialize clean explicit stage states (mutually exclusive opacity 0 <-> 1)
       if (stage1) gsap.set(stage1, { autoAlpha: 1, y: 0 });
       if (stage2) gsap.set(stage2, { autoAlpha: 0, y: 24 });
       if (stage3) gsap.set(stage3, { autoAlpha: 0, y: 24 });
@@ -333,7 +388,6 @@
 
       scrollTriggerInstance = tl.scrollTrigger;
 
-      // Scrub video frames evenly across full 0 -> 1 scroll progress
       tl.to(motionSeq, {
         frame: totalFrames,
         ease: 'none',
@@ -343,35 +397,35 @@
         }
       }, 0);
 
-      // Stage 1: Holds crisp opacity 1 from 0% to 27%, fades cleanly out 27% -> 34%
+      // Stage 1: Visible 0%..27%, fades out 27%..34%
       if (stage1) {
         tl.to(stage1, {
           autoAlpha: 0,
-          y: -24,
+          y: -22,
           ease: 'power2.in',
           duration: 0.07
         }, 0.27);
       }
 
-      // Stage 2 (Stats): Fades in 36% -> 43%, holds crisp opacity 1 through 50% until 62%, fades out 62% -> 68%
+      // Stage 2 (Stats): Fades in 36%..43%, visible through 50%..62%, fades out 62%..68%
       if (stage2) {
         tl.fromTo(stage2,
-          { autoAlpha: 0, y: 24 },
+          { autoAlpha: 0, y: 22 },
           { autoAlpha: 1, y: 0, ease: 'power2.out', duration: 0.07 },
           0.36
         );
         tl.to(stage2, {
           autoAlpha: 0,
-          y: -24,
+          y: -22,
           ease: 'power2.in',
           duration: 0.06
         }, 0.62);
       }
 
-      // Stage 3 (Explore Invitation): Fades in 70% -> 74%, holds crisp opacity 1 through 75% and 100%
+      // Stage 3 (Explore): Fades in 70%..74%, visible through 75%..100%
       if (stage3) {
         tl.fromTo(stage3,
-          { autoAlpha: 0, y: 24 },
+          { autoAlpha: 0, y: 22 },
           { autoAlpha: 1, y: 0, ease: 'power2.out', duration: 0.04 },
           0.70
         );
@@ -380,7 +434,10 @@
       ScrollTrigger.refresh();
     }
 
-    // Refresh handlers: fonts, resize, and language switch (Requirement 6)
+    // Start loading frames cleanly
+    startFrameSequence();
+
+    // Fonts ready refresh
     if (document.fonts && document.fonts.ready) {
       document.fonts.ready.then(function () {
         updateHeaderDimensions();
@@ -391,30 +448,45 @@
       });
     }
 
+    // Ignore height-only resize events (mobile URL bar expand/collapse); refresh ONLY on width or orientation change
     let resizeTimer = null;
     window.addEventListener('resize', function () {
+      const currentWidth = window.innerWidth;
+      if (Math.abs(currentWidth - lastWidth) <= 2) {
+        return; // Height-only change (URL bar) -> intentionally ignored
+      }
+      lastWidth = currentWidth;
       updateHeaderDimensions();
-
-      if (window.innerWidth <= 768) {
-        activateStaticFallback('resized to mobile');
-        return;
-      }
-
-      if (heroSection.classList.contains('motion-fallback-active') && window.innerWidth > 768 && !prefersReducedMotion) {
-        // Re-enable desktop scroll mode if resized back above 768px
-        heroSection.classList.remove('motion-fallback-active');
-        if (!scrollTriggerInstance) {
-          setupScrollTrigger();
-        }
-      }
-
       resizeCanvas();
+
+      // Switch sequence profile if crossing the 768px breakpoint
+      const nowMobile = mobileMQ.matches;
+      if (nowMobile !== isMobileMode) {
+        isMobileMode = nowMobile;
+        currentProfile = isMobileMode ? config.mobile : config.desktop;
+        totalFrames = currentProfile.framesCount;
+        images = new Array(totalFrames);
+        loadedCount = 0;
+        startFrameSequence();
+      }
+
       clearTimeout(resizeTimer);
       resizeTimer = setTimeout(function () {
         if (typeof ScrollTrigger !== 'undefined') {
           ScrollTrigger.refresh();
         }
-      }, 120);
+      }, 150);
+    }, { passive: true });
+
+    window.addEventListener('orientationchange', function () {
+      setTimeout(function () {
+        lastWidth = window.innerWidth;
+        updateHeaderDimensions();
+        resizeCanvas();
+        if (typeof ScrollTrigger !== 'undefined') {
+          ScrollTrigger.refresh();
+        }
+      }, 180);
     }, { passive: true });
 
     window.addEventListener('languageChanged', function () {
