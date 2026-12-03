@@ -101,6 +101,23 @@ html {
   max-width: 100%;
 }
 
+html.lenis,
+html.lenis body {
+  height: auto;
+}
+
+.lenis.lenis-smooth {
+  scroll-behavior: auto !important;
+}
+
+.lenis.lenis-smooth [data-lenis-prevent] {
+  overscroll-behavior: contain;
+}
+
+.lenis.lenis-stopped {
+  overflow: clip;
+}
+
 body {
   font-family: var(--font-body);
   background-color: var(--bg-main);
@@ -848,7 +865,7 @@ html[dir="ltr"] .hero-gradient-overlay {
   align-items: center;
 }
 
-/* Individual Text Stages: mutually exclusive opacity 0 <-> 1 */
+/* Individual Text Stages: mutually exclusive opacity 0 <-> 1, driven by currentFrame */
 .hero-text-stage {
   position: absolute;
   inset-inline-start: 0;
@@ -857,7 +874,7 @@ html[dir="ltr"] .hero-gradient-overlay {
   opacity: 0;
   visibility: hidden;
   pointer-events: none;
-  will-change: opacity, transform;
+  will-change: transform;
 }
 
 .hero-stage-1.is-active {

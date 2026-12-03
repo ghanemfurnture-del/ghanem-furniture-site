@@ -1,0 +1,20 @@
+﻿{
+    "desktop":  {
+                    "count":  120,
+                    "path":  "images/hero-frames/desktop/frame-{index}.webp",
+                    "width":  1280,
+                    "height":  720,
+                    "pad":  3
+                },
+    "mobile":  {
+                   "count":  90,
+                   "path":  "images/hero-frames-mobile/frame-{index}.webp",
+                   "width":  480,
+                   "height":  854,
+                   "pad":  3
+               },
+    "poster":  {
+                   "desktop":  "images/hero-poster.webp",
+                   "mobile":  "images/hero-poster-mobile.webp"
+               }
+}

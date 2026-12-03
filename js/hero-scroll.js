@@ -1,50 +1,72 @@
 /**
  * GHANEM FURNITURE
- * Cinematic Scroll-Driven Hero Motion (Desktop & Lightweight Mobile 9:16)
+ * Cinema-Grade Scroll-Driven Hero Motion
  * 
- * Architecture:
- * - section.hero.hero-scroll (400vh desktop, 300svh mobile) + .hero-stage (sticky, 100svh)
- * - Responsive sequence selection via matchMedia('(max-width: 768px)'):
- *   - Mobile (<=768px): 60 vertical 9:16 frames (540x960 WebP, ~1.24MB) in images/hero-frames-mobile/
- *     with automatic fallback to desktop 16:9 frames (via object-fit: cover) if mobile frames are missing
- *   - Desktop (>768px): 120 frames (1280x720 WebP) in images/hero-frames/desktop/
- * - Progressive loading: Frame 1 paints immediately over poster, first 8 frames prioritized,
- *   remaining frames loaded in background via requestIdleCallback
- * - Mobile browser resilience: ScrollTrigger.config({ ignoreMobileResize: true }),
- *   canvas/ScrollTrigger only refresh on width change or orientationchange (ignoring URL bar height shifts)
- * - Static fallback triggered ONLY on: prefers-reduced-motion, navigator.connection.saveData,
- *   2g/slow-2g connection, or frame load failure
+ * Core Engineering:
+ * 1. Manifest-Driven Config: Reads frame counts, paths, and dimensions from hero-frames.json
+ * 2. Smooth Playhead Interpolation: targetFrame (from ScrollTrigger) -> exponential lerp (0.10) -> currentFrame
+ *    with automatic rAF idle shutdown when settled (difference < 0.01)
+ * 3. Frame Blending: Draws floor(currentFrame) + ceil(currentFrame) with globalAlpha = fractional part
+ * 4. Off-Main-Thread Decoding: Uses fetch + createImageBitmap (zero main-thread jank), first 12 prioritized
+ * 5. Zero Layout Thrashing: Caches canvas/container dimensions on init/width-resize/orientationchange only
+ * 6. Lenis + GSAP ScrollTrigger sync (disabled on prefers-reduced-motion; syncTouch: false on mobile)
+ * 7. Text Stages synced cleanly to currentFrame with cubic easing
  */
 
 (function () {
   'use strict';
 
-  const DEFAULT_CONFIG = {
+  const FALLBACK_MANIFEST = {
     desktop: {
-      framesCount: 120,
-      framePath: function (index) {
-        return 'images/hero-frames/desktop/frame-' + String(index).padStart(3, '0') + '.webp';
-      }
+      count: 120,
+      path: 'images/hero-frames/desktop/frame-{index}.webp',
+      width: 1280,
+      height: 720,
+      pad: 3
     },
     mobile: {
-      framesCount: 60,
-      framePath: function (index) {
-        return 'images/hero-frames-mobile/frame-' + String(index).padStart(3, '0') + '.webp';
-      }
-    },
-    desktopFallbackFromMobile: {
-      framesCount: 60,
-      framePath: function (index) {
-        // Sample every 2nd desktop frame if vertical mobile frames are unavailable
-        const desktopIdx = Math.min(120, (index - 1) * 2 + 1);
-        return 'images/hero-frames/desktop/frame-' + String(desktopIdx).padStart(3, '0') + '.webp';
-      }
+      count: 120,
+      path: 'images/hero-frames-mobile/frame-{index}.webp',
+      width: 540,
+      height: 960,
+      pad: 3
     }
   };
 
-  const config = Object.assign({}, DEFAULT_CONFIG, window.HERO_MOTION_CONFIG || {});
+  function formatFrameUrl(profile, index) {
+    const padLen = profile.pad || 3;
+    const padded = String(index).padStart(padLen, '0');
+    return String(profile.path).replace('{index}', padded);
+  }
 
-  function initHeroScroll() {
+  function easeInCubic(t) {
+    return t * t * t;
+  }
+
+  function easeOutCubic(t) {
+    return 1 - Math.pow(1 - t, 3);
+  }
+
+  function clamp01(v) {
+    return v < 0 ? 0 : (v > 1 ? 1 : v);
+  }
+
+  async function loadFramesManifest() {
+    try {
+      const res = await fetch('hero-frames.json', { cache: 'no-cache' });
+      if (res.ok) {
+        const data = await res.json();
+        if (data && data.desktop && data.mobile) {
+          return data;
+        }
+      }
+    } catch (e) {
+      console.info('[hero-scroll] Could not fetch hero-frames.json, using defaults.');
+    }
+    return FALLBACK_MANIFEST;
+  }
+
+  async function initHeroScroll() {
     const heroSection = document.getElementById('heroMotionSection');
     const heroStage = document.getElementById('heroStage');
     const canvas = document.getElementById('heroCanvas');
@@ -82,7 +104,6 @@
       if (total > 0) {
         document.documentElement.style.setProperty('--header-total-height', total + 'px');
       }
-      return total || (window.innerWidth <= 768 ? 67 : 142);
     }
 
     updateHeaderDimensions();
@@ -107,17 +128,14 @@
       });
     }
 
-    // Strict fallback conditions only:
-    // 1. prefers-reduced-motion
-    // 2. navigator.connection.saveData
-    // 3. 2g / slow-2g network
+    // Strict fallback conditions: prefers-reduced-motion, saveData, 2g/slow-2g
     const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     const conn = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
     const saveData = !!(conn && conn.saveData);
     const slowConnection = !!(conn && (conn.effectiveType === '2g' || conn.effectiveType === 'slow-2g'));
 
     if (prefersReducedMotion || saveData || slowConnection) {
-      const reason = prefersReducedMotion ? 'prefers-reduced-motion' : (saveData ? 'saveData enabled' : 'slow network (' + conn.effectiveType + ')');
+      const reason = prefersReducedMotion ? 'prefers-reduced-motion' : (saveData ? 'saveData' : 'slow-2g/2g');
       activateStaticFallback(reason);
       window.addEventListener('orientationchange', updateHeaderDimensions, { passive: true });
       window.addEventListener('languageChanged', function () {
@@ -126,26 +144,48 @@
       return;
     }
 
-    const ctx = canvas.getContext('2d');
+    // Opaque canvas for faster compositing + high-quality smoothing
+    const ctx = canvas.getContext('2d', { alpha: false });
     if (!ctx) {
       activateStaticFallback('no 2D canvas context');
       return;
     }
 
-    // Profile selection via matchMedia
+    const manifest = await loadFramesManifest();
     const mobileMQ = window.matchMedia('(max-width: 768px)');
     let isMobileMode = mobileMQ.matches;
-    let currentProfile = isMobileMode ? config.mobile : config.desktop;
-    let totalFrames = currentProfile.framesCount;
-    let images = new Array(totalFrames);
+    let currentProfile = isMobileMode ? manifest.mobile : manifest.desktop;
+    let totalFrames = currentProfile.count || 120;
+    let bitmaps = new Array(totalFrames);
     let loadedCount = 0;
-    let currentRenderedIndex = -1;
-    let scrollTriggerInstance = null;
+
+    // Cached canvas pixel dimensions (zero getBoundingClientRect calls inside rAF)
+    let cachedCw = 0;
+    let cachedCh = 0;
     let lastWidth = window.innerWidth;
+
+    // Playhead state
+    let targetFrame = 1;
+    let currentFrame = 1;
+    let lastDrawnFrame = -1;
+    let rafId = null;
+    let lastTickTime = 0;
+    const LERP_FACTOR = 0.10; // ~0.08 - 0.12 smooth exponential catchup
+
+    // Stage cache to avoid redundant style writes
+    const stageCache = {
+      s1: { op: -1, y: -999 },
+      s2: { op: -1, y: -999 },
+      s3: { op: -1, y: -999 }
+    };
+
+    let lenisInstance = null;
+    let scrollTriggerInstance = null;
 
     function resizeCanvas() {
       const rect = heroStage.getBoundingClientRect();
-      const dpr = Math.min(window.devicePixelRatio || 1, 2); // Cap DPR at 2 for mobile memory safety
+      const maxDpr = isMobileMode ? 1.5 : 2; // Cap at 1.5 on mobile / 2 on desktop for 60fps fill-rate & memory
+      const dpr = Math.min(window.devicePixelRatio || 1, maxDpr);
       const displayWidth = Math.max(1, Math.round(rect.width || window.innerWidth));
       const displayHeight = Math.max(1, Math.round(rect.height || window.innerHeight));
       const targetWidth = Math.round(displayWidth * dpr);
@@ -156,88 +196,211 @@
         canvas.height = targetHeight;
       }
 
-      if (currentRenderedIndex > 0) {
-        renderFrame(currentRenderedIndex);
-      } else if (fallbackImg && fallbackImg.complete && fallbackImg.naturalWidth > 0) {
-        drawImageCover(fallbackImg);
-      }
+      cachedCw = canvas.width;
+      cachedCh = canvas.height;
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = isMobileMode ? 'medium' : 'high';
+
+      // Force clean redraw at currentFrame after resize
+      lastDrawnFrame = -1;
+      renderAtFrame(currentFrame);
     }
 
-    // Centered object-fit: cover canvas drawing math
-    function drawImageCover(img) {
-      if (!img || !img.complete || img.naturalWidth === 0) return;
-
-      const cw = canvas.width;
-      const ch = canvas.height;
-      const nw = img.naturalWidth;
-      const nh = img.naturalHeight;
-
-      if (cw === 0 || ch === 0 || nw === 0 || nh === 0) return;
-
-      const canvasRatio = cw / ch;
-      const imageRatio = nw / nh;
-
-      let drawWidth, drawHeight, offsetX, offsetY;
-
-      if (canvasRatio > imageRatio) {
-        drawWidth = cw;
-        drawHeight = cw / imageRatio;
-        offsetX = 0;
-        offsetY = (ch - drawHeight) / 2;
-      } else {
-        drawWidth = ch * imageRatio;
-        drawHeight = ch;
-        offsetX = (cw - drawWidth) / 2;
-        offsetY = 0;
+    function getBitmapSize(bmp) {
+      if (!bmp) return null;
+      if (typeof ImageBitmap !== 'undefined' && bmp instanceof ImageBitmap) {
+        return bmp.width > 0 ? { w: bmp.width, h: bmp.height } : null;
       }
-
-      ctx.setTransform(1, 0, 0, 1, 0, 0);
-      ctx.clearRect(0, 0, cw, ch);
-      ctx.drawImage(img, offsetX, offsetY, drawWidth, drawHeight);
+      return bmp.complete && bmp.naturalWidth > 0 ? { w: bmp.naturalWidth, h: bmp.naturalHeight } : null;
     }
 
-    function getBestAvailableImage(targetIndex) {
-      const clampedIndex = Math.max(1, Math.min(totalFrames, targetIndex));
-      if (images[clampedIndex - 1] && images[clampedIndex - 1].complete && images[clampedIndex - 1].naturalWidth > 0) {
-        return { img: images[clampedIndex - 1], index: clampedIndex };
+    function getNearestBitmap(targetIndex) {
+      const idx = Math.max(1, Math.min(totalFrames, targetIndex));
+      if (getBitmapSize(bitmaps[idx - 1])) {
+        return bitmaps[idx - 1];
       }
-
-      for (let i = clampedIndex - 2; i >= 0; i--) {
-        if (images[i] && images[i].complete && images[i].naturalWidth > 0) {
-          return { img: images[i], index: i + 1 };
+      // Search outward for nearest already-decoded frame
+      for (let offset = 1; offset < totalFrames; offset++) {
+        if (idx - 1 - offset >= 0 && getBitmapSize(bitmaps[idx - 1 - offset])) {
+          return bitmaps[idx - 1 - offset];
+        }
+        if (idx - 1 + offset < totalFrames && getBitmapSize(bitmaps[idx - 1 + offset])) {
+          return bitmaps[idx - 1 + offset];
         }
       }
-
-      for (let i = clampedIndex; i < totalFrames; i++) {
-        if (images[i] && images[i].complete && images[i].naturalWidth > 0) {
-          return { img: images[i], index: i + 1 };
-        }
+      if (getBitmapSize(fallbackImg)) {
+        return fallbackImg;
       }
-
-      if (fallbackImg && fallbackImg.complete && fallbackImg.naturalWidth > 0) {
-        return { img: fallbackImg, index: 1 };
-      }
-
       return null;
     }
 
-    function renderFrame(frameIndex) {
-      const best = getBestAvailableImage(frameIndex);
-      if (best && best.img) {
-        drawImageCover(best.img);
-        currentRenderedIndex = best.index;
+    // Pure geometry math using cachedCw / cachedCh — zero DOM reads
+    function drawBitmapCover(bmp, alpha) {
+      const dims = getBitmapSize(bmp);
+      if (!dims || cachedCw === 0 || cachedCh === 0) return;
 
+      const canvasRatio = cachedCw / cachedCh;
+      const imageRatio = dims.w / dims.h;
+
+      let drawWidth, drawHeight, offsetX, offsetY;
+      if (canvasRatio > imageRatio) {
+        drawWidth = cachedCw;
+        drawHeight = cachedCw / imageRatio;
+        offsetX = 0;
+        offsetY = (cachedCh - drawHeight) / 2;
+      } else {
+        drawWidth = cachedCh * imageRatio;
+        drawHeight = cachedCh;
+        offsetX = (cachedCw - drawWidth) / 2;
+        offsetY = 0;
+      }
+
+      ctx.globalAlpha = alpha;
+      ctx.drawImage(bmp, offsetX, offsetY, drawWidth, drawHeight);
+    }
+
+    // Draw floor(frame) + ceil(frame) blended with globalAlpha = fraction
+    function drawBlendedFrame(frameFloat) {
+      const clamped = Math.max(1, Math.min(totalFrames, frameFloat));
+      const floorIdx = Math.floor(clamped);
+      const ceilIdx = Math.min(totalFrames, floorIdx + 1);
+      const frac = clamped - floorIdx;
+
+      const bmpA = getNearestBitmap(floorIdx);
+      if (!bmpA) return false;
+
+      drawBitmapCover(bmpA, 1);
+
+      if (ceilIdx !== floorIdx && frac > 0.015 && frac < 0.985) {
+        const bmpB = getNearestBitmap(ceilIdx);
+        if (bmpB && bmpB !== bmpA) {
+          drawBitmapCover(bmpB, frac);
+        }
+      }
+
+      ctx.globalAlpha = 1;
+      return true;
+    }
+
+    function applyStageVisual(el, cacheObj, opacityVal, yPx) {
+      if (!el) return;
+      const opRounded = Math.round(opacityVal * 1000) / 1000;
+      const yRounded = Math.round(yPx * 10) / 10;
+
+      if (cacheObj.op !== opRounded || cacheObj.y !== yRounded) {
+        cacheObj.op = opRounded;
+        cacheObj.y = yRounded;
+        el.style.opacity = String(opRounded);
+        el.style.transform = 'translate3d(0, ' + yRounded + 'px, 0)';
+        el.style.visibility = opRounded > 0.005 ? 'visible' : 'hidden';
+        el.style.pointerEvents = opRounded > 0.5 ? 'auto' : 'none';
+      }
+    }
+
+    // Sync the 3 text stages directly to currentFrame (not raw scroll)
+    function updateTextStages(frameVal) {
+      const p = (frameVal - 1) / Math.max(1, totalFrames - 1);
+
+      // Stage 1: 0.00..0.27 full -> fades out 0.27..0.34
+      let op1 = 1;
+      let y1 = 0;
+      if (p > 0.27 && p < 0.34) {
+        const t = easeInCubic(clamp01((p - 0.27) / 0.07));
+        op1 = 1 - t;
+        y1 = -22 * t;
+      } else if (p >= 0.34) {
+        op1 = 0;
+        y1 = -22;
+      }
+      applyStageVisual(stage1, stageCache.s1, op1, y1);
+
+      // Stage 2: fades in 0.36..0.43 -> full 0.43..0.62 -> fades out 0.62..0.68
+      let op2 = 0;
+      let y2 = 22;
+      if (p > 0.36 && p < 0.43) {
+        const t = easeOutCubic(clamp01((p - 0.36) / 0.07));
+        op2 = t;
+        y2 = 22 * (1 - t);
+      } else if (p >= 0.43 && p <= 0.62) {
+        op2 = 1;
+        y2 = 0;
+      } else if (p > 0.62 && p < 0.68) {
+        const t = easeInCubic(clamp01((p - 0.62) / 0.06));
+        op2 = 1 - t;
+        y2 = -22 * t;
+      } else if (p >= 0.68) {
+        op2 = 0;
+        y2 = -22;
+      }
+      applyStageVisual(stage2, stageCache.s2, op2, y2);
+
+      // Stage 3: fades in 0.70..0.74 -> full 0.74..1.00
+      let op3 = 0;
+      let y3 = 22;
+      if (p > 0.70 && p < 0.74) {
+        const t = easeOutCubic(clamp01((p - 0.70) / 0.04));
+        op3 = t;
+        y3 = 22 * (1 - t);
+      } else if (p >= 0.74) {
+        op3 = 1;
+        y3 = 0;
+      }
+      applyStageVisual(stage3, stageCache.s3, op3, y3);
+
+      if (scrollPrompt) {
+        if (p > 0.05) {
+          scrollPrompt.classList.add('scrolled-away');
+        } else {
+          scrollPrompt.classList.remove('scrolled-away');
+        }
+      }
+    }
+
+    function renderAtFrame(frameVal) {
+      if (drawBlendedFrame(frameVal)) {
+        lastDrawnFrame = frameVal;
         if (!canvas.classList.contains('is-ready')) {
           canvas.classList.add('is-ready');
         }
-
         if (fallbackPic && !fallbackPic.classList.contains('hidden')) {
-          setTimeout(function () {
-            if (canvas.classList.contains('is-ready')) {
-              fallbackPic.classList.add('hidden');
-            }
-          }, 180);
+          fallbackPic.classList.add('hidden');
         }
+      }
+      updateTextStages(frameVal);
+    }
+
+    // Playhead rAF loop: runs ONLY while currentFrame is converging toward targetFrame
+    function tickPlayhead(now) {
+      if (!lastTickTime) lastTickTime = now;
+      const dt = Math.min(50, Math.max(4, now - lastTickTime));
+      lastTickTime = now;
+
+      const diff = targetFrame - currentFrame;
+      if (Math.abs(diff) < 0.01) {
+        currentFrame = targetFrame;
+        if (Math.abs(currentFrame - lastDrawnFrame) > 0.001) {
+          renderAtFrame(currentFrame);
+        }
+        rafId = null;
+        lastTickTime = 0;
+        return;
+      }
+
+      // Frame-rate normalized exponential lerp
+      const alpha = 1 - Math.pow(1 - LERP_FACTOR, dt / 16.667);
+      currentFrame += diff * alpha;
+
+      if (Math.abs(currentFrame - lastDrawnFrame) > 0.002) {
+        renderAtFrame(currentFrame);
+      }
+
+      rafId = requestAnimationFrame(tickPlayhead);
+    }
+
+    function ensureTicking() {
+      if (rafId === null) {
+        lastTickTime = 0;
+        rafId = requestAnimationFrame(tickPlayhead);
       }
     }
 
@@ -245,7 +408,6 @@
       if (!preloaderBar) return;
       const percent = Math.min(100, Math.round((loaded / total) * 100));
       preloaderBar.style.width = percent + '%';
-
       if (percent >= 100) {
         setTimeout(function () {
           if (preloader) preloader.classList.add('done');
@@ -253,50 +415,73 @@
       }
     }
 
-    function loadImage(index) {
+    // Decode off main thread via fetch -> Blob -> createImageBitmap
+    function loadFrameBitmap(index) {
+      const url = formatFrameUrl(currentProfile, index);
+
+      if (typeof createImageBitmap === 'function' && typeof fetch === 'function') {
+        return fetch(url)
+          .then(function (res) {
+            if (!res.ok) throw new Error('HTTP ' + res.status);
+            return res.blob();
+          })
+          .then(function (blob) {
+            return createImageBitmap(blob);
+          })
+          .then(function (bmp) {
+            bitmaps[index - 1] = bmp;
+            loadedCount++;
+            updateProgress(loadedCount, totalFrames);
+            return bmp;
+          })
+          .catch(function (err) {
+            bitmaps[index - 1] = null;
+            throw err;
+          });
+      }
+
+      // Fallback Image() decoder
       return new Promise(function (resolve, reject) {
         const img = new Image();
         img.decoding = 'async';
-        img.src = currentProfile.framePath(index);
+        img.src = url;
         img.onload = function () {
-          images[index - 1] = img;
+          bitmaps[index - 1] = img;
           loadedCount++;
           updateProgress(loadedCount, totalFrames);
           resolve(img);
         };
         img.onerror = function (err) {
-          images[index - 1] = null;
+          bitmaps[index - 1] = null;
           reject(err);
         };
       });
     }
 
-    // Immediate canvas setup & poster draw
+    // Immediate canvas setup + poster paint
     resizeCanvas();
-    if (fallbackImg && fallbackImg.complete && fallbackImg.naturalWidth > 0) {
-      drawImageCover(fallbackImg);
+    if (getBitmapSize(fallbackImg)) {
+      drawBitmapCover(fallbackImg, 1);
       canvas.classList.add('is-ready');
     }
 
-    // Priority Loading:
-    // 1. Load Frame 1 immediately and initialize ScrollTrigger right away
-    // 2. Load Frames 2..8 immediately in parallel
-    // 3. Stream remaining frames (9..totalFrames) lazily in idle callbacks
     function startFrameSequence() {
-      loadImage(1).then(function () {
-        renderFrame(1);
-        setupScrollTrigger();
+      loadFrameBitmap(1).then(function () {
+        lastDrawnFrame = -1;
+        renderAtFrame(currentFrame);
+        setupScrollAndLenis();
         loadPriorityInitialFrames();
       }).catch(function () {
-        if (isMobileMode && currentProfile !== config.desktopFallbackFromMobile) {
-          console.info('[hero-scroll] Vertical mobile frames unavailable, falling back to desktop frames with cover fit.');
-          currentProfile = config.desktopFallbackFromMobile;
-          totalFrames = currentProfile.framesCount;
-          images = new Array(totalFrames);
+        if (isMobileMode && currentProfile !== manifest.desktop) {
+          console.info('[hero-scroll] Mobile frames unavailable, using desktop frames with cover fit.');
+          currentProfile = manifest.desktop;
+          totalFrames = currentProfile.count || 120;
+          bitmaps = new Array(totalFrames);
           loadedCount = 0;
-          loadImage(1).then(function () {
-            renderFrame(1);
-            setupScrollTrigger();
+          loadFrameBitmap(1).then(function () {
+            lastDrawnFrame = -1;
+            renderAtFrame(currentFrame);
+            setupScrollAndLenis();
             loadPriorityInitialFrames();
           }).catch(function () {
             activateStaticFallback('failed to load initial frames');
@@ -307,137 +492,111 @@
       });
     }
 
+    // Load first 12 frames immediately, rest progressively after load/first-scroll to keep TBT low
+    let backgroundStreamingStarted = false;
     function loadPriorityInitialFrames() {
-      const initialLimit = Math.min(8, totalFrames);
-      const priorityPromises = [];
-      for (let i = 2; i <= initialLimit; i++) {
-        priorityPromises.push(loadImage(i).catch(function () {}));
+      const priorityCount = Math.min(12, totalFrames);
+      const batch = [];
+      for (let i = 2; i <= priorityCount; i++) {
+        batch.push(loadFrameBitmap(i).catch(function () {}));
       }
-      Promise.all(priorityPromises).then(function () {
-        loadRemainingFrames(initialLimit + 1);
+      Promise.all(batch).then(function () {
+        const triggerBg = function () {
+          if (backgroundStreamingStarted) return;
+          backgroundStreamingStarted = true;
+          loadRemainingFrames(priorityCount + 1);
+        };
+        window.addEventListener('scroll', triggerBg, { once: true, passive: true });
+        if (document.readyState === 'complete') {
+          setTimeout(triggerBg, 1800);
+        } else {
+          window.addEventListener('load', function () {
+            setTimeout(triggerBg, 1800);
+          }, { once: true });
+        }
       });
     }
 
     function loadRemainingFrames(startIndex) {
       let nextIndex = startIndex;
-      const CHUNK_SIZE = 4;
+      const CHUNK_SIZE = isMobileMode ? 3 : 6;
 
       function loadNextBatch() {
         if (nextIndex > totalFrames) return;
         const promises = [];
         for (let i = 0; i < CHUNK_SIZE && nextIndex <= totalFrames; i++, nextIndex++) {
-          promises.push(loadImage(nextIndex).catch(function () {}));
+          promises.push(loadFrameBitmap(nextIndex).catch(function () {}));
         }
-
         Promise.all(promises).then(function () {
           if (nextIndex <= totalFrames) {
             if (window.requestIdleCallback) {
-              window.requestIdleCallback(loadNextBatch, { timeout: 200 });
+              window.requestIdleCallback(loadNextBatch, { timeout: 250 });
             } else {
-              setTimeout(loadNextBatch, 30);
+              setTimeout(loadNextBatch, 60);
             }
           }
         });
       }
 
       if (window.requestIdleCallback) {
-        window.requestIdleCallback(loadNextBatch, { timeout: 200 });
+        window.requestIdleCallback(loadNextBatch, { timeout: 250 });
       } else {
-        setTimeout(loadNextBatch, 30);
+        setTimeout(loadNextBatch, 60);
       }
     }
 
-    function setupScrollTrigger() {
+    function setupScrollAndLenis() {
       if (typeof gsap === 'undefined' || typeof ScrollTrigger === 'undefined') {
         activateStaticFallback('GSAP/ScrollTrigger unavailable');
         return;
       }
 
       gsap.registerPlugin(ScrollTrigger);
-      // Prevent mobile URL bar show/hide from triggering unwanted ScrollTrigger refreshes
       ScrollTrigger.config({ ignoreMobileResize: true });
+
+      // Enable Lenis smooth wheel on non-touch / desktop pointers; preserve native touch scroll on mobile
+      if (!isMobileMode && !lenisInstance && typeof Lenis !== 'undefined') {
+        lenisInstance = new Lenis({
+          duration: 1.15,
+          easing: function (t) {
+            return Math.min(1, 1.001 - Math.pow(2, -10 * t));
+          },
+          smoothWheel: true,
+          syncTouch: false
+        });
+
+        lenisInstance.on('scroll', ScrollTrigger.update);
+        gsap.ticker.add(function (time) {
+          lenisInstance.raf(time * 1000);
+        });
+        gsap.ticker.lagSmoothing(0);
+      }
 
       if (scrollTriggerInstance) {
         scrollTriggerInstance.kill();
       }
 
-      const motionSeq = { frame: 1 };
-
-      if (stage1) gsap.set(stage1, { autoAlpha: 1, y: 0 });
-      if (stage2) gsap.set(stage2, { autoAlpha: 0, y: 24 });
-      if (stage3) gsap.set(stage3, { autoAlpha: 0, y: 24 });
-
-      const tl = gsap.timeline({
-        scrollTrigger: {
-          trigger: heroSection,
-          start: 'top top',
-          end: 'bottom bottom',
-          scrub: 0.12,
-          invalidateOnRefresh: true,
-          onUpdate: function (self) {
-            if (scrollPrompt) {
-              if (self.progress > 0.05) {
-                scrollPrompt.classList.add('scrolled-away');
-              } else {
-                scrollPrompt.classList.remove('scrolled-away');
-              }
-            }
-          }
+      scrollTriggerInstance = ScrollTrigger.create({
+        trigger: heroSection,
+        start: 'top top',
+        end: 'bottom bottom',
+        invalidateOnRefresh: true,
+        onUpdate: function (self) {
+          targetFrame = 1 + self.progress * (totalFrames - 1);
+          ensureTicking();
         }
       });
 
-      scrollTriggerInstance = tl.scrollTrigger;
-
-      tl.to(motionSeq, {
-        frame: totalFrames,
-        ease: 'none',
-        duration: 1,
-        onUpdate: function () {
-          renderFrame(Math.round(motionSeq.frame));
-        }
-      }, 0);
-
-      // Stage 1: Visible 0%..27%, fades out 27%..34%
-      if (stage1) {
-        tl.to(stage1, {
-          autoAlpha: 0,
-          y: -22,
-          ease: 'power2.in',
-          duration: 0.07
-        }, 0.27);
-      }
-
-      // Stage 2 (Stats): Fades in 36%..43%, visible through 50%..62%, fades out 62%..68%
-      if (stage2) {
-        tl.fromTo(stage2,
-          { autoAlpha: 0, y: 22 },
-          { autoAlpha: 1, y: 0, ease: 'power2.out', duration: 0.07 },
-          0.36
-        );
-        tl.to(stage2, {
-          autoAlpha: 0,
-          y: -22,
-          ease: 'power2.in',
-          duration: 0.06
-        }, 0.62);
-      }
-
-      // Stage 3 (Explore): Fades in 70%..74%, visible through 75%..100%
-      if (stage3) {
-        tl.fromTo(stage3,
-          { autoAlpha: 0, y: 22 },
-          { autoAlpha: 1, y: 0, ease: 'power2.out', duration: 0.04 },
-          0.70
-        );
-      }
-
+      // Set initial stage state cleanly
+      targetFrame = 1 + (scrollTriggerInstance.progress || 0) * (totalFrames - 1);
+      currentFrame = targetFrame;
+      renderAtFrame(currentFrame);
       ScrollTrigger.refresh();
     }
 
-    // Start loading frames cleanly
     startFrameSequence();
 
-    // Fonts ready refresh
+    // Refresh on fonts ready
     if (document.fonts && document.fonts.ready) {
       document.fonts.ready.then(function () {
         updateHeaderDimensions();
@@ -448,24 +607,23 @@
       });
     }
 
-    // Ignore height-only resize events (mobile URL bar expand/collapse); refresh ONLY on width or orientation change
+    // Ignore mobile URL-bar height-only resizes; update ONLY on width change or orientationchange
     let resizeTimer = null;
     window.addEventListener('resize', function () {
       const currentWidth = window.innerWidth;
       if (Math.abs(currentWidth - lastWidth) <= 2) {
-        return; // Height-only change (URL bar) -> intentionally ignored
+        return;
       }
       lastWidth = currentWidth;
       updateHeaderDimensions();
       resizeCanvas();
 
-      // Switch sequence profile if crossing the 768px breakpoint
       const nowMobile = mobileMQ.matches;
       if (nowMobile !== isMobileMode) {
         isMobileMode = nowMobile;
-        currentProfile = isMobileMode ? config.mobile : config.desktop;
-        totalFrames = currentProfile.framesCount;
-        images = new Array(totalFrames);
+        currentProfile = isMobileMode ? manifest.mobile : manifest.desktop;
+        totalFrames = currentProfile.count || 120;
+        bitmaps = new Array(totalFrames);
         loadedCount = 0;
         startFrameSequence();
       }
