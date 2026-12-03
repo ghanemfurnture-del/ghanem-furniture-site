@@ -170,7 +170,7 @@
     let lastDrawnFrame = -1;
     let rafId = null;
     let lastTickTime = 0;
-    const LERP_FACTOR = 0.10; // ~0.08 - 0.12 smooth exponential catchup
+    const LERP_FACTOR = isMobileMode ? 0.135 : 0.10; // Mobile: 0.12-0.15 responsive catchup; Desktop: 0.10 cinema smooth
 
     // Stage cache to avoid redundant style writes
     const stageCache = {
@@ -184,12 +184,21 @@
 
     function resizeCanvas() {
       const rect = heroStage.getBoundingClientRect();
-      const maxDpr = isMobileMode ? 1.5 : 2; // Cap at 1.5 on mobile / 2 on desktop for 60fps fill-rate & memory
-      const dpr = Math.min(window.devicePixelRatio || 1, maxDpr);
       const displayWidth = Math.max(1, Math.round(rect.width || window.innerWidth));
       const displayHeight = Math.max(1, Math.round(rect.height || window.innerHeight));
-      const targetWidth = Math.round(displayWidth * dpr);
-      const targetHeight = Math.round(displayHeight * dpr);
+
+      // Prevent upscaling frame pixels by more than 1.2x on mobile/small viewports
+      const frameW = currentProfile.width || (isMobileMode ? 720 : 1280);
+      const frameH = currentProfile.height || (isMobileMode ? 1280 : 720);
+      const rawDpr = Math.min(window.devicePixelRatio || 1, 2);
+      const maxScaleW = (frameW * 1.2) / displayWidth;
+      const maxScaleH = (frameH * 1.2) / displayHeight;
+      const effectiveDpr = isMobileMode
+        ? Math.max(1, Math.min(rawDpr, maxScaleW, maxScaleH))
+        : rawDpr;
+
+      const targetWidth = Math.round(displayWidth * effectiveDpr);
+      const targetHeight = Math.round(displayHeight * effectiveDpr);
 
       if (canvas.width !== targetWidth || canvas.height !== targetHeight) {
         canvas.width = targetWidth;
@@ -199,7 +208,7 @@
       cachedCw = canvas.width;
       cachedCh = canvas.height;
       ctx.imageSmoothingEnabled = true;
-      ctx.imageSmoothingQuality = isMobileMode ? 'medium' : 'high';
+      ctx.imageSmoothingQuality = 'high';
 
       // Force clean redraw at currentFrame after resize
       lastDrawnFrame = -1;
@@ -255,8 +264,13 @@
         offsetY = 0;
       }
 
+      const intW = Math.round(drawWidth);
+      const intH = Math.round(drawHeight);
+      const intX = Math.round(offsetX);
+      const intY = Math.round(offsetY);
+
       ctx.globalAlpha = alpha;
-      ctx.drawImage(bmp, offsetX, offsetY, drawWidth, drawHeight);
+      ctx.drawImage(bmp, intX, intY, intW, intH);
     }
 
     // Draw floor(frame) + ceil(frame) blended with globalAlpha = fraction
@@ -492,29 +506,41 @@
       });
     }
 
-    // Load first 12 frames immediately, rest progressively after load/first-scroll to keep TBT low
+    // Load first 8 mobile (12 desktop) frames cleanly, rest progressively on interaction or idle
     let backgroundStreamingStarted = false;
     function loadPriorityInitialFrames() {
-      const priorityCount = Math.min(12, totalFrames);
-      const batch = [];
-      for (let i = 2; i <= priorityCount; i++) {
-        batch.push(loadFrameBitmap(i).catch(function () {}));
-      }
-      Promise.all(batch).then(function () {
-        const triggerBg = function () {
-          if (backgroundStreamingStarted) return;
-          backgroundStreamingStarted = true;
-          loadRemainingFrames(priorityCount + 1);
-        };
-        window.addEventListener('scroll', triggerBg, { once: true, passive: true });
-        if (document.readyState === 'complete') {
-          setTimeout(triggerBg, 1800);
-        } else {
-          window.addEventListener('load', function () {
-            setTimeout(triggerBg, 1800);
-          }, { once: true });
-        }
+      const priorityCount = isMobileMode ? Math.min(8, totalFrames) : Math.min(12, totalFrames);
+      const triggerBg = function () {
+        if (backgroundStreamingStarted) return;
+        backgroundStreamingStarted = true;
+        loadRemainingFrames(priorityCount + 1);
+      };
+
+      ['scroll', 'touchstart', 'wheel', 'pointerdown'].forEach(function (evt) {
+        window.addEventListener(evt, triggerBg, { once: true, passive: true });
       });
+
+      const startPriority = function () {
+        const batch = [];
+        for (let i = 2; i <= priorityCount; i++) {
+          batch.push(loadFrameBitmap(i).catch(function () {}));
+        }
+        Promise.all(batch).then(function () {
+          if (document.readyState === 'complete') {
+            setTimeout(triggerBg, isMobileMode ? 3200 : 1800);
+          } else {
+            window.addEventListener('load', function () {
+              setTimeout(triggerBg, isMobileMode ? 3200 : 1800);
+            }, { once: true });
+          }
+        });
+      };
+
+      if (isMobileMode) {
+        setTimeout(startPriority, 150);
+      } else {
+        startPriority();
+      }
     }
 
     function loadRemainingFrames(startIndex) {

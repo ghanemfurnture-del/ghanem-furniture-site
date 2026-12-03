@@ -17,3 +17,7 @@ Thumbs.db
 .idea/
 scripts/inspect-page.js
 scripts/test-scroll.js
+
+# Large local source videos (frames only are deployed)
+videos/
+scripts/source/

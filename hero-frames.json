@@ -7,10 +7,10 @@
                     "pad":  3
                 },
     "mobile":  {
-                   "count":  90,
+                   "count":  94,
                    "path":  "images/hero-frames-mobile/frame-{index}.webp",
-                   "width":  480,
-                   "height":  854,
+                   "width":  720,
+                   "height":  1280,
                    "pad":  3
                },
     "poster":  {
