@@ -266,9 +266,15 @@ function initContact() {
     }
 
     // Step B: Upload each photo directly to Cloudinary via HTTPS
+    const MAX_FILE_BYTES = 5 * 1024 * 1024;
     const uploadedUrls = [];
     for (let i = 0; i < photos.length; i++) {
       const item = photos[i];
+      if (item.file && item.file.size > MAX_FILE_BYTES) {
+        throw new Error(isEnglish()
+          ? `Photo "${item.originalName}" exceeds the 5 MB limit.`
+          : `حجم الصورة "${item.originalName}" يتجاوز الحد الأقصى (5 MB).`);
+      }
       const formData = new FormData();
       formData.append('file', item.file);
       formData.append('api_key', signData.apiKey);

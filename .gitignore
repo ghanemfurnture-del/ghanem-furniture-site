@@ -21,3 +21,8 @@ scripts/test-scroll.js
 # Large local source videos (frames only are deployed)
 videos/
 scripts/source/
+
+# Firebase Admin SDK / Service Account keys (NEVER commit)
+serviceAccountKey.json
+*firebase-adminsdk*.json
+*service-account*.json
