@@ -1,0 +1,6 @@
+#!/bin/sh
+# Automatically synchronize ?v=<sha256> on CSS/JS references before commit
+if git diff --cached --name-only | grep -qE '^(css/.*\.css|js/.*\.js)$'; then
+  node scripts/bump-assets-version.js
+  git add *.html
+fi
