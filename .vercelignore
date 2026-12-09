@@ -1,0 +1,5 @@
+# Video raw sources (frames are served instead)
+videos/
+scripts/source/
+node_modules/
+.git/
