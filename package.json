@@ -4,7 +4,9 @@
   "private": true,
   "description": "Ghanem Furniture & Woodwork - Luxury Furniture & Modern Kitchens",
   "scripts": {
-    "test:rules": "node tests/firestore-rules.test.js"
+    "test:rules": "node tests/firestore-rules.test.js",
+    "build:version": "node scripts/bump-assets-version.js",
+    "check:version": "node scripts/bump-assets-version.js --check"
   },
   "dependencies": {
     "cloudinary": "^2.5.1"
