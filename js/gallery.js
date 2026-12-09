@@ -176,6 +176,7 @@ window.initGalleryInteractions = function initGalleryInteractions() {
     if (!item) return;
 
     const img = item.querySelector('img');
+    const sourceRect = img ? img.getBoundingClientRect() : null;
     const isEn = (window.i18n && window.i18n.getLanguage() === 'en') || (localStorage.getItem('site_lang') === 'en');
     const defaultTitle = isEn ? 'Ghanem Furniture Project' : 'مشروع Ghanem Furniture';
     const defaultCategory = isEn ? 'Luxury Woodwork' : 'أعمال خشبية فاخرة';
@@ -189,8 +190,31 @@ window.initGalleryInteractions = function initGalleryInteractions() {
     if (lightboxTitle) lightboxTitle.textContent = title;
     if (lightboxCategory) lightboxCategory.textContent = category;
 
+    const wasOpen = lightboxModal.classList.contains('active');
     lightboxModal.classList.add('active');
     document.body.style.overflow = 'hidden';
+
+    // Shared-element FLIP transition on initial open (GPU transform/opacity only)
+    const reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (!wasOpen && !reduceMotion && sourceRect && sourceRect.width > 0 && lightboxImg && typeof lightboxImg.animate === 'function') {
+      requestAnimationFrame(() => {
+        const targetRect = lightboxImg.getBoundingClientRect();
+        if (targetRect.width > 0 && targetRect.height > 0) {
+          const dx = (sourceRect.left + sourceRect.width / 2) - (targetRect.left + targetRect.width / 2);
+          const dy = (sourceRect.top + sourceRect.height / 2) - (targetRect.top + targetRect.height / 2);
+          const scaleX = Math.max(0.2, Math.min(1.5, sourceRect.width / targetRect.width));
+          const scaleY = Math.max(0.2, Math.min(1.5, sourceRect.height / targetRect.height));
+          const scale = Math.min(scaleX, scaleY);
+          lightboxImg.animate(
+            [
+              { transform: `translate3d(${dx}px, ${dy}px, 0) scale(${scale})`, opacity: 0.72 },
+              { transform: 'translate3d(0, 0, 0) scale(1)', opacity: 1 }
+            ],
+            { duration: 360, easing: 'cubic-bezier(0.22, 1, 0.36, 1)', fill: 'both' }
+          );
+        }
+      });
+    }
 
     // Update URL with item slug for deep linking & sharing
     updateUrlWithItem(item);
@@ -343,4 +367,6 @@ window.initGalleryInteractions = function initGalleryInteractions() {
       showPrevImage();
     }
   });
+
+  window.dispatchEvent(new CustomEvent('galleryRendered'));
 };

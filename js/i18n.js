@@ -52,7 +52,7 @@
     if (translationsCache[lang]) return translationsCache[lang];
 
     try {
-      const response = await fetch(`lang/${lang}.json?v=2.0`);
+      const response = await fetch(`lang/${lang}.json?v=3.0`);
       if (!response.ok) throw new Error(`Failed to load lang/${lang}.json`);
       const data = await response.json();
       translationsCache[lang] = data;

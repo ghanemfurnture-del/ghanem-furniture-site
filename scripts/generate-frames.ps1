@@ -1,97 +1,104 @@
-<#
-.SYNOPSIS
-    Ghanem Furniture - Script to generate optimized WebP frame sequences for Hero Scroll Motion (Desktop & Mobile).
-.DESCRIPTION
-    Converts an MP4 source video into:
-    1. Desktop frames (120 frames, 1280x720, WebP quality 70, target <= 6MB).
-    2. Mobile vertical 9:16 frames (120 frames by default at 12fps from 24fps source, 540x960, WebP quality 70, target <= 3MB).
-       Supports optional -UseMinterpolate (minterpolate=mi_mode=mci) if source video is low FPS.
-    3. Automatically updates hero-frames.json at repository root with count, path, width, height.
-#>
+# =========================================================================
+# Ghanem Furniture - Desktop Vertical 9:16 Hero Frames Generator
+# Uses videos/hero-kitchen-vertical.mp4 -> 1080x1920 WebP (target <= 6 MB)
+# Generates images/hero-poster-desktop.webp from Frame 1 and updates hero-frames.json
+# =========================================================================
 
-param (
-    [string]$InputVideo = "scripts/source/kitchen.mp4",
-    [string]$DesktopOutputDir = "images/hero-frames/desktop",
-    [string]$MobileOutputDir = "images/hero-frames-mobile",
-    [int]$DesktopFrames = 120,
-    [int]$MobileFrames = 120,
-    [int]$Quality = 70,
-    [switch]$UseMinterpolate
+param(
+    [string]$InputVideo = "videos/hero-kitchen-vertical.mp4",
+    [string]$OutputDir = "images/hero-frames/desktop-vertical",
+    [string]$PosterPath = "images/hero-poster-desktop.webp",
+    [int]$Width = 1080,
+    [int]$Height = 1920,
+    [int]$Quality = 75,
+    [int]$Fps = 12
 )
 
+$ErrorActionPreference = "Stop"
+
 Write-Host "==========================================================" -ForegroundColor Cyan
-Write-Host " Ghanem Furniture - Cinema Hero Frames Generator" -ForegroundColor Cyan
+Write-Host " Ghanem Furniture - Vertical 9:16 Desktop Frames (1080x1920)" -ForegroundColor Cyan
+Write-Host " Source: $InputVideo | Target: ${Width}x${Height} WebP q=${Quality} (fps=${Fps})" -ForegroundColor Cyan
 Write-Host "==========================================================" -ForegroundColor Cyan
 
-# 1. Resolve ffmpeg binary
-$ffmpegCmd = $null
-if (Get-Command ffmpeg -ErrorAction SilentlyContinue) {
-    $ffmpegCmd = "ffmpeg"
-} elseif (Test-Path "node_modules/ffmpeg-static/ffmpeg.exe") {
-    $ffmpegCmd = (Resolve-Path "node_modules/ffmpeg-static/ffmpeg.exe").Path
-}
-
-if (-not $ffmpegCmd) {
-    Write-Error "Error: ffmpeg could not be found. Ensure ffmpeg is in PATH or install ffmpeg-static."
-    exit 1
+$FfmpegPath = Join-Path $PSScriptRoot "..\node_modules\ffmpeg-static\ffmpeg.exe"
+if (-not (Test-Path $FfmpegPath)) {
+    $FfmpegPath = "ffmpeg"
 }
 
 if (-not (Test-Path $InputVideo)) {
-    Write-Error "Error: Input video not found at '$InputVideo'."
+    Write-Error "Source vertical video '$InputVideo' not found."
     exit 1
 }
 
-New-Item -ItemType Directory -Force -Path $DesktopOutputDir, $MobileOutputDir | Out-Null
-Remove-Item "$DesktopOutputDir/*.webp" -Force -ErrorAction SilentlyContinue
-
-$desktopFps = [math]::Max(1, [math]::Round($DesktopFrames / 10))
-$desktopFilter = if ($UseMinterpolate) {
-    "minterpolate=fps=${desktopFps}:mi_mode=mci:mc_mode=aobmc:vsbmc=1,scale=1280:720:flags=lanczos"
+if (Test-Path $OutputDir) {
+    Remove-Item -Path "$OutputDir\*.webp" -Force -ErrorAction SilentlyContinue
 } else {
-    "fps=${desktopFps},scale=1280:720:flags=lanczos"
+    New-Item -ItemType Directory -Force -Path $OutputDir | Out-Null
 }
 
-Write-Host "`n[1/3] Generating Desktop Frames ($DesktopFrames frames, 1280x720 WebP q=$Quality)..." -ForegroundColor Yellow
-& $ffmpegCmd -y -i $InputVideo -an -vf $desktopFilter -c:v libwebp -quality $Quality -vframes $DesktopFrames "$DesktopOutputDir/frame-%03d.webp"
+Write-Host "`n[1/2] Generating native 9:16 desktop frames in '$OutputDir'..." -ForegroundColor Yellow
 
-Write-Host "`n[2/3] Generating Mobile 9:16 Frames ($MobileFrames frames)..." -ForegroundColor Yellow
-$mobileArgs = @("-ExecutionPolicy", "Bypass", "-File", "scripts/generate-mobile-frames.ps1", "-InputVideo", $InputVideo, "-OutputDir", $MobileOutputDir, "-TargetFrames", $MobileFrames, "-Quality", $Quality)
-if ($UseMinterpolate) { $mobileArgs += "-UseMinterpolate" }
-& powershell @mobileArgs
+$FilterChain = "fps=$Fps,scale=${Width}:${Height}:flags=lanczos"
+& $FfmpegPath -y -i $InputVideo `
+    -vf $FilterChain `
+    -vcodec libwebp `
+    -lossless 0 `
+    -compression_level 6 `
+    -q:v $Quality `
+    -an `
+    "$OutputDir\frame-%03d.webp"
 
-Write-Host "`n[3/3] Generating Desktop Poster Fallback..." -ForegroundColor Yellow
-& $ffmpegCmd -y -i $InputVideo -an -vframes 1 -c:v libwebp -quality 82 "images/hero-poster.webp"
+$Files = Get-ChildItem -Path $OutputDir -Filter "frame-*.webp" | Sort-Object Name
+$Count = $Files.Count
+$TotalBytes = ($Files | Measure-Object -Property Length -Sum).Sum
+$TotalMB = [math]::Round($TotalBytes / 1MB, 2)
 
-$dFiles = Get-ChildItem "$DesktopOutputDir/*.webp"
-$mFiles = Get-ChildItem "$MobileOutputDir/*.webp"
-$dSize = [math]::Round((($dFiles | Measure-Object -Property Length -Sum).Sum / 1MB), 2)
-$mSize = [math]::Round((($mFiles | Measure-Object -Property Length -Sum).Sum / 1MB), 2)
+$FirstFrame = $Files | Select-Object -First 1
+if (-not $FirstFrame) {
+    Write-Error "No desktop vertical frames were generated!"
+    exit 1
+}
 
-# Write hero-frames.json manifest
-$manifest = [ordered]@{
-    desktop = [ordered]@{
-        count  = $dFiles.Count
-        path   = "$DesktopOutputDir/frame-{index}.webp"
-        width  = 1280
-        height = 720
-        pad    = 3
-    }
-    mobile = [ordered]@{
-        count  = $mFiles.Count
-        path   = "$MobileOutputDir/frame-{index}.webp"
-        width  = 540
-        height = 960
-        pad    = 3
-    }
-    poster = [ordered]@{
-        desktop = "images/hero-poster.webp"
-        mobile  = "images/hero-poster-mobile.webp"
+Write-Host "`n[2/2] Generating matching 1080x1920 desktop poster ($PosterPath) from Frame 1..." -ForegroundColor Yellow
+Copy-Item -Path $FirstFrame.FullName -Destination $PosterPath -Force
+$PosterKB = [math]::Round((Get-Item $PosterPath).Length / 1KB, 2)
+
+# Update hero-frames.json preserving mobile profile
+$ManifestPath = Join-Path $PSScriptRoot "..\hero-frames.json"
+if (Test-Path $ManifestPath) {
+    $Manifest = Get-Content $ManifestPath -Raw | ConvertFrom-Json
+} else {
+    $Manifest = [PSCustomObject]@{
+        desktop = [PSCustomObject]@{}
+        mobile  = [PSCustomObject]@{
+            count  = 94
+            path   = "images/hero-frames-mobile/frame-{index}.webp"
+            width  = 720
+            height = 1280
+            pad    = 3
+        }
+        poster  = [PSCustomObject]@{}
     }
 }
-$manifest | ConvertTo-Json -Depth 4 | Set-Content -Path "hero-frames.json" -Encoding UTF8
+
+$Manifest.desktop = [PSCustomObject]@{
+    count  = $Count
+    path   = "$OutputDir/frame-{index}.webp" -replace '\\', '/'
+    width  = $Width
+    height = $Height
+    pad    = 3
+}
+$Manifest.poster = [PSCustomObject]@{
+    desktop = $PosterPath -replace '\\', '/'
+    mobile  = "images/hero-poster-mobile.webp"
+}
+
+$Manifest | ConvertTo-Json -Depth 4 | Set-Content -Path $ManifestPath -Encoding UTF8
 
 Write-Host "`n==========================================================" -ForegroundColor Green
-Write-Host " Cinema Frames & hero-frames.json Updated!" -ForegroundColor Green
-Write-Host " Desktop: $($dFiles.Count) frames | Total Size: $dSize MB (Target <= 6 MB)" -ForegroundColor Green
-Write-Host " Mobile:  $($mFiles.Count) frames | Total Size: $mSize MB (Target <= 3 MB)" -ForegroundColor Green
+Write-Host " Native 9:16 Desktop Frames Generated Successfully!" -ForegroundColor Green
+Write-Host " Count: $Count frames (${Width}x${Height})" -ForegroundColor Green
+Write-Host " Total Weight: $TotalMB MB (Target <= 6 MB)" -ForegroundColor Green
+Write-Host " Desktop Poster: $PosterKB KB (exact copy of Frame 1)" -ForegroundColor Green
 Write-Host "==========================================================" -ForegroundColor Green

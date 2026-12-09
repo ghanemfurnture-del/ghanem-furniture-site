@@ -18,17 +18,17 @@
 
   const FALLBACK_MANIFEST = {
     desktop: {
-      count: 120,
-      path: 'images/hero-frames/desktop/frame-{index}.webp',
-      width: 1280,
-      height: 720,
+      count: 94,
+      path: 'images/hero-frames/desktop-vertical/frame-{index}.webp',
+      width: 1080,
+      height: 1920,
       pad: 3
     },
     mobile: {
-      count: 120,
+      count: 94,
       path: 'images/hero-frames-mobile/frame-{index}.webp',
-      width: 540,
-      height: 960,
+      width: 720,
+      height: 1280,
       pad: 3
     }
   };
@@ -69,7 +69,10 @@
   async function initHeroScroll() {
     const heroSection = document.getElementById('heroMotionSection');
     const heroStage = document.getElementById('heroStage');
+    const portraitFrame = document.getElementById('heroPortraitFrame');
     const canvas = document.getElementById('heroCanvas');
+    const blurCanvas = document.getElementById('heroBlurCanvas');
+    const blurFallbackPic = document.getElementById('heroBlurFallback');
     const fallbackPic = document.getElementById('heroFallbackPicture');
     const fallbackImg = document.getElementById('heroFallbackImg');
     const preloader = document.getElementById('heroPreloader');
@@ -146,16 +149,18 @@
 
     // Opaque canvas for faster compositing + high-quality smoothing
     const ctx = canvas.getContext('2d', { alpha: false });
+    const blurCtx = blurCanvas ? blurCanvas.getContext('2d', { alpha: false }) : null;
     if (!ctx) {
       activateStaticFallback('no 2D canvas context');
       return;
     }
 
     const manifest = await loadFramesManifest();
-    const mobileMQ = window.matchMedia('(max-width: 768px)');
+    // <= 1024px uses 720x1280 vertical frames; >= 1025px desktop hybrid uses 1080x1920 vertical frames
+    const mobileMQ = window.matchMedia('(max-width: 1024px)');
     let isMobileMode = mobileMQ.matches;
     let currentProfile = isMobileMode ? manifest.mobile : manifest.desktop;
-    let totalFrames = currentProfile.count || 120;
+    let totalFrames = currentProfile.count || 94;
     let bitmaps = new Array(totalFrames);
     let loadedCount = 0;
 
@@ -171,6 +176,7 @@
     let rafId = null;
     let lastTickTime = 0;
     const LERP_FACTOR = isMobileMode ? 0.135 : 0.10; // Mobile: 0.12-0.15 responsive catchup; Desktop: 0.10 cinema smooth
+    let stage2Triggered = false;
 
     // Stage cache to avoid redundant style writes
     const stageCache = {
@@ -183,19 +189,18 @@
     let scrollTriggerInstance = null;
 
     function resizeCanvas() {
-      const rect = heroStage.getBoundingClientRect();
+      const targetContainer = (!isMobileMode && portraitFrame) ? portraitFrame : heroStage;
+      const rect = targetContainer.getBoundingClientRect();
       const displayWidth = Math.max(1, Math.round(rect.width || window.innerWidth));
       const displayHeight = Math.max(1, Math.round(rect.height || window.innerHeight));
 
-      // Prevent upscaling frame pixels by more than 1.2x on mobile/small viewports
-      const frameW = currentProfile.width || (isMobileMode ? 720 : 1280);
-      const frameH = currentProfile.height || (isMobileMode ? 1280 : 720);
+      // Never upscale frame pixels above 1.2x original dimensions (both desktop 1080x1920 & mobile 720x1280)
+      const frameW = currentProfile.width || (isMobileMode ? 720 : 1080);
+      const frameH = currentProfile.height || (isMobileMode ? 1280 : 1920);
       const rawDpr = Math.min(window.devicePixelRatio || 1, 2);
       const maxScaleW = (frameW * 1.2) / displayWidth;
       const maxScaleH = (frameH * 1.2) / displayHeight;
-      const effectiveDpr = isMobileMode
-        ? Math.max(1, Math.min(rawDpr, maxScaleW, maxScaleH))
-        : rawDpr;
+      const effectiveDpr = Math.max(1, Math.min(rawDpr, maxScaleW, maxScaleH));
 
       const targetWidth = Math.round(displayWidth * effectiveDpr);
       const targetHeight = Math.round(displayHeight * effectiveDpr);
@@ -203,6 +208,17 @@
       if (canvas.width !== targetWidth || canvas.height !== targetHeight) {
         canvas.width = targetWidth;
         canvas.height = targetHeight;
+      }
+
+      if (!isMobileMode && blurCanvas) {
+        if (blurCanvas.width !== 24 || blurCanvas.height !== 42) {
+          blurCanvas.width = 24;
+          blurCanvas.height = 42;
+        }
+        if (blurCtx) {
+          blurCtx.imageSmoothingEnabled = true;
+          blurCtx.imageSmoothingQuality = 'low';
+        }
       }
 
       cachedCw = canvas.width;
@@ -284,15 +300,24 @@
       if (!bmpA) return false;
 
       drawBitmapCover(bmpA, 1);
+      const hasBlend = ceilIdx !== floorIdx && frac > 0.015 && frac < 0.985;
+      const bmpB = hasBlend ? getNearestBitmap(ceilIdx) : null;
+      if (bmpB && bmpB !== bmpA) {
+        drawBitmapCover(bmpB, frac);
+      }
+      ctx.globalAlpha = 1;
 
-      if (ceilIdx !== floorIdx && frac > 0.015 && frac < 0.985) {
-        const bmpB = getNearestBitmap(ceilIdx);
+      // Mirror frame onto tiny 24x42 desktop ambient backdrop canvas (GPU bilinear upscale -> 60fps)
+      if (!isMobileMode && blurCtx && blurCanvas) {
+        blurCtx.globalAlpha = 1;
+        blurCtx.drawImage(bmpA, 0, 0, blurCanvas.width, blurCanvas.height);
         if (bmpB && bmpB !== bmpA) {
-          drawBitmapCover(bmpB, frac);
+          blurCtx.globalAlpha = frac;
+          blurCtx.drawImage(bmpB, 0, 0, blurCanvas.width, blurCanvas.height);
         }
+        blurCtx.globalAlpha = 1;
       }
 
-      ctx.globalAlpha = 1;
       return true;
     }
 
@@ -347,6 +372,10 @@
         y2 = -22;
       }
       applyStageVisual(stage2, stageCache.s2, op2, y2);
+      if (!stage2Triggered && op2 > 0.45) {
+        stage2Triggered = true;
+        window.dispatchEvent(new CustomEvent('heroStage2Visible'));
+      }
 
       // Stage 3: fades in 0.70..0.74 -> full 0.74..1.00
       let op3 = 0;
@@ -378,6 +407,12 @@
         }
         if (fallbackPic && !fallbackPic.classList.contains('hidden')) {
           fallbackPic.classList.add('hidden');
+        }
+        if (!isMobileMode && blurCanvas && !blurCanvas.classList.contains('is-ready')) {
+          blurCanvas.classList.add('is-ready');
+        }
+        if (!isMobileMode && blurFallbackPic && !blurFallbackPic.classList.contains('hidden')) {
+          blurFallbackPic.classList.add('hidden');
         }
       }
       updateTextStages(frameVal);
@@ -477,6 +512,10 @@
     if (getBitmapSize(fallbackImg)) {
       drawBitmapCover(fallbackImg, 1);
       canvas.classList.add('is-ready');
+      if (!isMobileMode && blurCtx && blurCanvas) {
+        blurCtx.drawImage(fallbackImg, 0, 0, blurCanvas.width, blurCanvas.height);
+        blurCanvas.classList.add('is-ready');
+      }
     }
 
     function startFrameSequence() {
@@ -537,7 +576,11 @@
       };
 
       if (isMobileMode) {
-        setTimeout(startPriority, 150);
+        if (window.requestIdleCallback) {
+          window.requestIdleCallback(startPriority, { timeout: 650 });
+        } else {
+          setTimeout(startPriority, 450);
+        }
       } else {
         startPriority();
       }
@@ -590,6 +633,7 @@
           smoothWheel: true,
           syncTouch: false
         });
+        window.ghanemLenis = lenisInstance;
 
         lenisInstance.on('scroll', ScrollTrigger.update);
         gsap.ticker.add(function (time) {

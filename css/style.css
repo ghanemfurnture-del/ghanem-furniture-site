@@ -749,9 +749,43 @@ html[dir="ltr"] .nav-link {
   height: 100%;
   z-index: 0;
   overflow: hidden;
+  background-color: var(--dark-950);
 }
 
-/* Fallback Poster Picture: fills stage immediately on initial paint */
+/* Desktop Blurred Backdrop Layer behind Hybrid 9:16 Frame */
+.hero-backdrop-blur,
+.hero-blur-canvas {
+  display: none;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.hero-blur-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transform: scale(1.12);
+  filter: blur(22px) brightness(0.42) saturate(1.15);
+}
+
+.hero-backdrop-blur.hidden {
+  opacity: 0;
+}
+
+.hero-blur-canvas {
+  opacity: 0;
+  transform: scale(1.08);
+  transition: opacity 0.35s ease;
+}
+
+.hero-blur-canvas.is-ready {
+  opacity: 0.45;
+}
+
+/* Fallback Poster Picture inside Portrait Frame */
 .hero-fallback-pic {
   display: block;
   position: absolute;
@@ -775,10 +809,10 @@ html[dir="ltr"] .nav-link {
   height: 100%;
   object-fit: cover;
   object-position: center;
-  filter: brightness(0.86) contrast(1.04);
+  filter: brightness(0.9) contrast(1.04);
 }
 
-/* Canvas: full stage, high-DPI, draws centered cover frames */
+/* Canvas: fills portrait frame on desktop, full stage on mobile */
 .hero-canvas {
   position: absolute;
   inset: 0;
@@ -795,21 +829,15 @@ html[dir="ltr"] .nav-link {
   opacity: 1;
 }
 
-/* Dark Scrim / Gradient Overlay behind text for crisp readability in both RTL & LTR */
+/* Dark Scrim / Gradient Overlay */
 .hero-gradient-overlay {
   position: absolute;
   inset: 0;
   z-index: 3;
   pointer-events: none;
   background:
-    linear-gradient(to left, rgba(14, 16, 21, 0.86) 0%, rgba(14, 16, 21, 0.68) 42%, rgba(14, 16, 21, 0.28) 76%, rgba(14, 16, 21, 0.14) 100%),
-    linear-gradient(to top, rgba(14, 16, 21, 0.82) 0%, rgba(14, 16, 21, 0.25) 28%, rgba(14, 16, 21, 0.35) 100%);
-}
-
-html[dir="ltr"] .hero-gradient-overlay {
-  background:
-    linear-gradient(to right, rgba(14, 16, 21, 0.86) 0%, rgba(14, 16, 21, 0.68) 42%, rgba(14, 16, 21, 0.28) 76%, rgba(14, 16, 21, 0.14) 100%),
-    linear-gradient(to top, rgba(14, 16, 21, 0.82) 0%, rgba(14, 16, 21, 0.25) 28%, rgba(14, 16, 21, 0.35) 100%);
+    radial-gradient(circle at 30% 45%, rgba(14, 16, 21, 0.35) 0%, rgba(14, 16, 21, 0.78) 85%),
+    linear-gradient(to top, rgba(14, 16, 21, 0.85) 0%, rgba(14, 16, 21, 0.3) 40%, rgba(14, 16, 21, 0.45) 100%);
 }
 
 /* Luxury Gold Preloader Bar (sits right under fixed header edge) */
@@ -837,10 +865,9 @@ html[dir="ltr"] .hero-gradient-overlay {
   pointer-events: none;
 }
 
-/* Stages Viewport: Fixed Header controls content centering via padding-top */
+/* Stages Viewport: z-index auto on mobile so frame(1) < overlay(3) < text(5) stack cleanly */
 .hero-stages-viewport {
-  position: relative;
-  z-index: 4;
+  position: static;
   width: 100%;
   height: 100%;
   padding-top: var(--header-total-height, 142px);
@@ -850,19 +877,73 @@ html[dir="ltr"] .hero-gradient-overlay {
 }
 
 .hero-stages-container {
-  position: relative;
+  position: static;
   width: 100%;
   height: 100%;
   display: flex;
   align-items: center;
 }
 
-.hero-stages-track {
-  position: relative;
+.hero-hybrid-grid {
   width: 100%;
   height: 100%;
   display: flex;
   align-items: center;
+}
+
+/* Portrait Frame: full-bleed behind gradient overlay on <=1024px */
+.hero-portrait-frame {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 1;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.hero-stages-track {
+  position: relative;
+  z-index: 5;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+}
+
+/* Desktop Hybrid Layout (>=1025px): 9:16 Portrait Card + Side Narrative + Blurred Backdrop */
+@media (min-width: 1025px) {
+  .hero-backdrop-blur,
+  .hero-blur-canvas {
+    display: block;
+  }
+  .hero-stages-viewport {
+    z-index: 4;
+    padding-top: calc(var(--header-total-height, 136px) + 0.75rem);
+    padding-bottom: 2rem;
+  }
+  .hero-hybrid-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1.15fr) auto;
+    align-items: center;
+    gap: clamp(2rem, 4vw, 4.5rem);
+  }
+  .hero-portrait-frame {
+    position: relative;
+    inset: auto;
+    height: min(85vh, calc(100vh - var(--header-total-height, 136px) - 2.5rem));
+    width: auto;
+    aspect-ratio: 9 / 16;
+    max-width: min(44vw, 540px);
+    z-index: 5;
+    border-radius: 22px;
+    border: 1px solid rgba(197, 160, 89, 0.52);
+    box-shadow: 0 28px 70px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(255, 255, 255, 0.08) inset;
+    background-color: var(--dark-900);
+  }
+  .hero-text-stage {
+    max-width: 100%;
+  }
 }
 
 /* Individual Text Stages: mutually exclusive opacity 0 <-> 1, driven by currentFrame */
@@ -4365,6 +4446,504 @@ html[dir="ltr"] .mockup-nav-next {
   .cookie-consent-actions .btn {
     width: 100%;
     justify-content: center;
+  }
+}
+
+/* ==========================================================================
+   Global Motion System (GPU Transforms & Opacity Only)
+   ========================================================================== */
+
+/* 1. Session Preloader & Page Transitions */
+.site-preloader {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  background: rgba(14, 16, 21, 0.96);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 1;
+  transform: translate3d(0, 0, 0);
+  transition: opacity 0.32s ease, transform 0.36s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.site-preloader.is-done {
+  opacity: 0;
+  transform: translate3d(0, -100%, 0);
+  pointer-events: none;
+}
+
+.site-preloader-inner {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1rem;
+}
+
+.site-preloader-brand {
+  font-family: var(--font-heading);
+  font-size: 1.5rem;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  color: #FFFFFF;
+}
+
+.site-preloader-brand span {
+  color: var(--gold-400);
+}
+
+.site-preloader-track {
+  width: 180px;
+  height: 3px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+}
+
+.site-preloader-fill {
+  width: 100%;
+  height: 100%;
+  background: var(--gold-gradient);
+  transform-origin: left center;
+  animation: preloaderFill 0.28s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes preloaderFill {
+  from { transform: scaleX(0.1); }
+  to { transform: scaleX(1); }
+}
+
+body.motion-page-leaving {
+  opacity: 0;
+  transition: opacity 0.17s ease;
+}
+
+/* 2. Top Scroll Progress Bar (GPU scaleX) */
+.scroll-progress-bar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 3px;
+  background: linear-gradient(90deg, var(--gold-600), var(--gold-400), #FAF0D7);
+  transform-origin: right center;
+  transform: scaleX(0);
+  z-index: 1200;
+  pointer-events: none;
+  will-change: transform;
+}
+
+html[dir="ltr"] .scroll-progress-bar {
+  transform-origin: left center;
+}
+
+/* 3. Smart Glassmorphism Header & Auto Hide */
+.site-header {
+  transition: background-color 0.28s ease, backdrop-filter 0.28s ease, box-shadow 0.28s ease, transform 0.3s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.site-header-fixed-wrap {
+  transition: transform 0.3s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.site-header.header-glass-compact {
+  background: rgba(255, 255, 255, 0.88) !important;
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  box-shadow: 0 10px 30px rgba(14, 16, 21, 0.08);
+}
+
+.site-header.header-glass-compact .nav-container {
+  padding-top: 0.65rem;
+  padding-bottom: 0.65rem;
+}
+
+.header-auto-hidden {
+  transform: translate3d(0, -105%, 0) !important;
+}
+
+/* 4. Text Line Mask Reveal & Staggered Cards */
+.motion-mask-box {
+  overflow: hidden;
+}
+
+.motion-mask-item {
+  opacity: 0;
+  transform: translate3d(0, 105%, 0);
+  transition: transform 0.72s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.55s ease;
+  transition-delay: var(--stagger-delay, 0ms);
+}
+
+.motion-mask-item.is-revealed {
+  opacity: 1;
+  transform: translate3d(0, 0, 0);
+}
+
+.service-card,
+.feature-card,
+.testimonial-card,
+.workshop-spec-card,
+.faq-item,
+.design-step-card,
+.motion-gallery-card {
+  transition: transform 0.55s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.5s ease, box-shadow 0.35s ease, border-color 0.35s ease;
+  transition-delay: var(--stagger-delay, 0ms);
+}
+
+.service-card:hover {
+  border-color: rgba(197, 160, 89, 0.65);
+  box-shadow: 0 18px 45px rgba(197, 160, 89, 0.16), 0 10px 25px rgba(0, 0, 0, 0.08);
+}
+
+.service-img-wrap img {
+  transition: transform 0.55s cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform;
+}
+
+.service-card:hover .service-img-wrap img {
+  transform: scale(1.06);
+}
+
+/* Gallery Hover Scale & Golden Sheen */
+.gallery-item {
+  position: relative;
+  overflow: hidden;
+}
+
+.gallery-item::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(115deg, transparent 25%, rgba(212, 175, 55, 0.22) 50%, transparent 75%);
+  transform: translate3d(-110%, 0, 0);
+  opacity: 0;
+  pointer-events: none;
+  transition: transform 0.65s ease, opacity 0.35s ease;
+}
+
+.gallery-item:hover::after {
+  transform: translate3d(110%, 0, 0);
+  opacity: 1;
+}
+
+.gallery-item img {
+  transition: transform 0.55s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.gallery-item:hover img {
+  transform: scale(1.05);
+}
+
+/* 5. Floating WhatsApp Subtle Ring Pulse */
+.floating-whatsapp::after {
+  content: '';
+  position: absolute;
+  inset: -4px;
+  border-radius: inherit;
+  border: 2px solid rgba(37, 211, 102, 0.55);
+  opacity: 0;
+  pointer-events: none;
+  animation: whatsappPulse 2.8s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+@keyframes whatsappPulse {
+  0% { transform: scale(0.95); opacity: 0.65; }
+  70% { transform: scale(1.22); opacity: 0; }
+  100% { transform: scale(1.22); opacity: 0; }
+}
+
+/* 6. Trust Marquee Strip */
+.trust-marquee-section {
+  background: #12151C;
+  border-top: 1px solid rgba(197, 160, 89, 0.22);
+  border-bottom: 1px solid rgba(197, 160, 89, 0.22);
+  padding: 1rem 0;
+  overflow: hidden;
+  direction: ltr;
+}
+
+.trust-marquee-track {
+  display: flex;
+  width: max-content;
+  will-change: transform;
+  animation: marqueeScrollLtr 32s linear infinite;
+}
+
+.trust-marquee-section:hover .trust-marquee-track {
+  animation-play-state: paused;
+}
+
+.trust-marquee-group {
+  display: flex;
+  align-items: center;
+  gap: 2.5rem;
+  padding-right: 2.5rem;
+}
+
+.marquee-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.65rem;
+  color: #F3EAD3;
+  font-size: 0.94rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.marquee-dot {
+  color: var(--gold-400);
+  font-size: 0.85rem;
+}
+
+@keyframes marqueeScrollLtr {
+  0% { transform: translate3d(0, 0, 0); }
+  100% { transform: translate3d(-50%, 0, 0); }
+}
+
+/* 7. Sticky Storytelling: How We Work Section */
+.process-section {
+  background: var(--bg-main);
+  overflow: visible;
+}
+
+.process-story-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 2rem;
+  align-items: start;
+}
+
+.process-steps-list {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+}
+
+.process-step-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 1.15rem;
+  padding: 1.5rem;
+  border-radius: var(--radius-md);
+  background: #FFFFFF;
+  border: 1px solid rgba(14, 16, 21, 0.08);
+  box-shadow: 0 8px 24px rgba(14, 16, 21, 0.04);
+  cursor: pointer;
+  transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.35s ease, box-shadow 0.35s ease;
+}
+
+.process-step-card.is-active {
+  border-color: rgba(197, 160, 89, 0.75);
+  box-shadow: 0 18px 40px rgba(197, 160, 89, 0.14);
+  transform: translate3d(0, -3px, 0);
+}
+
+.process-step-badge {
+  font-family: var(--font-heading);
+  font-size: 1.15rem;
+  font-weight: 800;
+  color: var(--gold-600);
+  background: rgba(197, 160, 89, 0.14);
+  padding: 0.45rem 0.75rem;
+  border-radius: var(--radius-sm);
+  flex-shrink: 0;
+}
+
+.process-step-icon {
+  width: 36px;
+  height: 36px;
+  color: var(--gold-600);
+  flex-shrink: 0;
+}
+
+.process-step-icon svg {
+  width: 100%;
+  height: 100%;
+}
+
+.process-step-copy h3 {
+  font-size: 1.15rem;
+  margin-bottom: 0.35rem;
+  color: var(--text-title);
+}
+
+.process-step-copy p {
+  font-size: 0.95rem;
+  color: var(--text-body);
+  line-height: 1.65;
+}
+
+.process-sticky-stage {
+  display: none;
+}
+
+@media (min-width: 1025px) {
+  .process-story-grid {
+    grid-template-columns: 1.05fr 0.95fr;
+    gap: 3.5rem;
+  }
+  .process-steps-list {
+    gap: 2.5rem;
+  }
+  .process-step-card {
+    min-height: 22vh;
+    padding: 2rem;
+    opacity: 0.62;
+  }
+  .process-step-card.is-active {
+    opacity: 1;
+  }
+  .process-sticky-stage {
+    display: block;
+    position: sticky;
+    top: 120px;
+  }
+  .process-stage-card {
+    background: var(--dark-900);
+    color: #FFFFFF;
+    border-radius: var(--radius-lg);
+    padding: 2.5rem;
+    border: 1px solid rgba(197, 160, 89, 0.42);
+    box-shadow: 0 25px 60px rgba(14, 16, 21, 0.28);
+  }
+  .process-stage-header {
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+    margin-bottom: 2rem;
+  }
+  .process-stage-num {
+    font-family: var(--font-heading);
+    font-size: 1.5rem;
+    font-weight: 800;
+    color: var(--gold-400);
+  }
+  .process-stage-total {
+    font-size: 0.95rem;
+    color: rgba(255, 255, 255, 0.5);
+  }
+  .process-stage-progress-track {
+    flex: 1;
+    height: 4px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.12);
+    overflow: hidden;
+  }
+  .process-stage-progress-fill {
+    width: 100%;
+    height: 100%;
+    background: var(--gold-gradient);
+    transform-origin: right center;
+    transform: scaleX(0.25);
+    transition: transform 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  html[dir="ltr"] .process-stage-progress-fill {
+    transform-origin: left center;
+  }
+  .process-stage-icon-wrap {
+    width: 72px;
+    height: 72px;
+    border-radius: 18px;
+    background: rgba(197, 160, 89, 0.15);
+    border: 1px solid rgba(197, 160, 89, 0.4);
+    color: var(--gold-400);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    margin-bottom: 1.5rem;
+  }
+  .process-stage-icon-wrap svg {
+    width: 36px;
+    height: 36px;
+  }
+  .process-stage-icon-wrap.icon-pop {
+    animation: stageIconPop 0.42s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  @keyframes stageIconPop {
+    0% { transform: scale(0.84); opacity: 0.5; }
+    100% { transform: scale(1); opacity: 1; }
+  }
+  .process-stage-title {
+    color: #FFFFFF;
+    font-size: 1.6rem;
+    margin-bottom: 0.75rem;
+  }
+  .process-stage-desc {
+    color: #D1D5DB;
+    font-size: 1.02rem;
+    line-height: 1.75;
+  }
+}
+
+/* 8. Custom Desktop Cursor */
+.custom-cursor {
+  position: fixed;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+  z-index: 9998;
+  opacity: 0;
+  transition: opacity 0.25s ease;
+  will-change: transform;
+}
+
+.custom-cursor.is-visible {
+  opacity: 1;
+}
+
+.custom-cursor-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--gold-400);
+  transform: translate(-50%, -50%);
+}
+
+.custom-cursor-ring {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  border: 1.5px solid rgba(197, 160, 89, 0.65);
+  transform: translate(-50%, -50%) scale(1);
+  transition: transform 0.22s ease, border-color 0.22s ease, background-color 0.22s ease;
+}
+
+.custom-cursor.is-hover-link .custom-cursor-ring {
+  transform: translate(-50%, -50%) scale(1.45);
+  background: rgba(197, 160, 89, 0.12);
+}
+
+.custom-cursor.is-hover-media .custom-cursor-ring {
+  transform: translate(-50%, -50%) scale(1.85);
+  border-color: var(--gold-400);
+  background: rgba(197, 160, 89, 0.18);
+}
+
+/* 9. Reduced Motion Complete Respect */
+@media (prefers-reduced-motion: reduce) {
+  .site-preloader,
+  .custom-cursor,
+  .floating-whatsapp::after {
+    display: none !important;
+  }
+  .trust-marquee-track {
+    animation: none !important;
+  }
+  .motion-mask-item {
+    opacity: 1 !important;
+    transform: none !important;
+    transition: none !important;
+  }
+  .service-card,
+  .feature-card,
+  .testimonial-card,
+  .gallery-item img,
+  .service-img-wrap img {
+    transition: none !important;
+    transform: none !important;
   }
 }
 
