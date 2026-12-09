@@ -1,17 +1,25 @@
-﻿{
+{
     "desktop":  {
                     "count":  94,
                     "path":  "images/hero-frames/desktop-vertical/frame-{index}.webp",
                     "width":  1080,
                     "height":  1920,
-                    "pad":  3
+                    "pad":  3,
+                    "panStart":  0.30,
+                    "panEnd":  0.70,
+                    "zoomStart":  1.00,
+                    "zoomEnd":  1.06
                 },
     "mobile":  {
                    "count":  94,
                    "path":  "images/hero-frames-mobile/frame-{index}.webp",
                    "width":  720,
                    "height":  1280,
-                   "pad":  3
+                   "pad":  3,
+                   "panStart":  0.50,
+                   "panEnd":  0.50,
+                   "zoomStart":  1.00,
+                   "zoomEnd":  1.04
                },
     "poster":  {
                    "desktop":  "images/hero-poster-desktop.webp",

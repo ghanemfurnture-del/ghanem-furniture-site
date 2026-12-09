@@ -50,10 +50,10 @@
   <!-- Preload Critical Resources for Faster LCP -->
   <link rel="preload" as="image" href="images/hero-poster-mobile.webp" media="(max-width: 1024px)" fetchpriority="high">
   <link rel="preload" as="image" href="images/hero-poster-desktop.webp" media="(min-width: 1025px)" fetchpriority="high">
-  <link rel="preload" as="style" href="css/style.css?v=91e4f67f">
+  <link rel="preload" as="style" href="css/style.css?v=2e71a90c">
 
   <!-- Stylesheet -->
-  <link rel="stylesheet" href="css/style.css?v=91e4f67f">
+  <link rel="stylesheet" href="css/style.css?v=2e71a90c">
 
   <!-- Structured Data (JSON-LD) - Schema.org LocalBusiness / HomeGoodsStore -->
   <script type="application/ld+json">
@@ -437,14 +437,16 @@ src="https://www.facebook.com/tr?id=38373061858975722&ev=PageView&noscript=1"
     </div>
   </div>
 
-  <!-- Hero Section with Unified 9:16 Vertical Motion & Hybrid Desktop Frame -->
+  <!-- Hero Section with Full-Bleed 9:16 Cover Pan Motion -->
   <section class="hero hero-scroll" id="heroMotionSection">
     <div class="hero-stage" id="heroStage">
       <div class="hero-bg-wrapper">
-        <picture class="hero-backdrop-blur" id="heroBlurFallback" aria-hidden="true">
-          <img src="images/hero-poster-desktop.webp" alt="" class="hero-blur-img" width="1080" height="1920" decoding="async">
+        <picture class="hero-fallback-pic" id="heroFallbackPicture">
+          <source media="(max-width: 1024px)" srcset="images/hero-poster-mobile.webp" type="image/webp">
+          <source media="(min-width: 1025px)" srcset="images/hero-poster-desktop.webp" type="image/webp">
+          <img src="images/hero-poster-desktop.webp" alt="أفخم المطابخ والأثاث الراقي - Ghanem Furniture" class="hero-fallback-img" id="heroFallbackImg" width="1080" height="1920" fetchpriority="high" decoding="async">
         </picture>
-        <canvas id="heroBlurCanvas" class="hero-blur-canvas" aria-hidden="true"></canvas>
+        <canvas id="heroCanvas" class="hero-canvas"></canvas>
         <div class="hero-gradient-overlay"></div>
       </div>
 
@@ -455,7 +457,6 @@ src="https://www.facebook.com/tr?id=38373061858975722&ev=PageView&noscript=1"
 
       <div class="hero-stages-viewport">
         <div class="container hero-stages-container">
-          <div class="hero-hybrid-grid">
           <div class="hero-stages-track">
           <!-- Stage 1: Headline + Description + CTA Buttons -->
           <div class="hero-text-stage hero-stage-1 is-active" id="heroStage1">
@@ -536,16 +537,6 @@ src="https://www.facebook.com/tr?id=38373061858975722&ev=PageView&noscript=1"
                 </svg>
               </a>
             </div>
-          </div>
-          </div>
-          <!-- Vertical 9:16 Portrait Frame (Hybrid Card on Desktop >=1025px, Full-Bleed Canvas on Mobile <=1024px) -->
-          <div class="hero-portrait-frame" id="heroPortraitFrame">
-            <picture class="hero-fallback-pic" id="heroFallbackPicture">
-              <source media="(max-width: 1024px)" srcset="images/hero-poster-mobile.webp" type="image/webp">
-              <source media="(min-width: 1025px)" srcset="images/hero-poster-desktop.webp" type="image/webp">
-              <img src="images/hero-poster-desktop.webp" alt="أفخم المطابخ والأثاث الراقي - Ghanem Furniture" class="hero-fallback-img" id="heroFallbackImg" width="1080" height="1920" fetchpriority="high" decoding="async">
-            </picture>
-            <canvas id="heroCanvas" class="hero-canvas"></canvas>
           </div>
           </div>
         </div>
@@ -1346,7 +1337,7 @@ src="https://www.facebook.com/tr?id=38373061858975722&ev=PageView&noscript=1"
   <script src="js/vendor/gsap.min.js?v=9d6dd349" defer></script>
   <script src="js/vendor/ScrollTrigger.min.js?v=c1f5b4a2" defer></script>
   <script src="js/vendor/lenis.min.js?v=7625964e" defer></script>
-  <script src="js/hero-scroll.js?v=778bb810" defer></script>
+  <script src="js/hero-scroll.js?v=42c6507c" defer></script>
   <script src="js/motion.js?v=4b9b1d52" defer></script>
 </body>
 

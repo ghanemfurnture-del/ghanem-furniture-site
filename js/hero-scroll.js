@@ -47,6 +47,10 @@
     return 1 - Math.pow(1 - t, 3);
   }
 
+  function easeInOutCubic(t) {
+    return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+  }
+
   function clamp01(v) {
     return v < 0 ? 0 : (v > 1 ? 1 : v);
   }
@@ -69,10 +73,7 @@
   async function initHeroScroll() {
     const heroSection = document.getElementById('heroMotionSection');
     const heroStage = document.getElementById('heroStage');
-    const portraitFrame = document.getElementById('heroPortraitFrame');
     const canvas = document.getElementById('heroCanvas');
-    const blurCanvas = document.getElementById('heroBlurCanvas');
-    const blurFallbackPic = document.getElementById('heroBlurFallback');
     const fallbackPic = document.getElementById('heroFallbackPicture');
     const fallbackImg = document.getElementById('heroFallbackImg');
     const preloader = document.getElementById('heroPreloader');
@@ -149,7 +150,6 @@
 
     // Opaque canvas for faster compositing + high-quality smoothing
     const ctx = canvas.getContext('2d', { alpha: false });
-    const blurCtx = blurCanvas ? blurCanvas.getContext('2d', { alpha: false }) : null;
     if (!ctx) {
       activateStaticFallback('no 2D canvas context');
       return;
@@ -189,18 +189,18 @@
     let scrollTriggerInstance = null;
 
     function resizeCanvas() {
-      const targetContainer = (!isMobileMode && portraitFrame) ? portraitFrame : heroStage;
-      const rect = targetContainer.getBoundingClientRect();
+      const rect = heroStage.getBoundingClientRect();
       const displayWidth = Math.max(1, Math.round(rect.width || window.innerWidth));
       const displayHeight = Math.max(1, Math.round(rect.height || window.innerHeight));
 
-      // Never upscale frame pixels above 1.2x original dimensions (both desktop 1080x1920 & mobile 720x1280)
       const frameW = currentProfile.width || (isMobileMode ? 720 : 1080);
       const frameH = currentProfile.height || (isMobileMode ? 1280 : 1920);
-      const rawDpr = Math.min(window.devicePixelRatio || 1, 2);
+      const rawDpr = Math.min(window.devicePixelRatio || 1, isMobileMode ? 2 : 1.5);
       const maxScaleW = (frameW * 1.2) / displayWidth;
       const maxScaleH = (frameH * 1.2) / displayHeight;
-      const effectiveDpr = Math.max(1, Math.min(rawDpr, maxScaleW, maxScaleH));
+      const effectiveDpr = isMobileMode
+        ? Math.max(1, Math.min(rawDpr, maxScaleW, maxScaleH))
+        : rawDpr;
 
       const targetWidth = Math.round(displayWidth * effectiveDpr);
       const targetHeight = Math.round(displayHeight * effectiveDpr);
@@ -208,17 +208,6 @@
       if (canvas.width !== targetWidth || canvas.height !== targetHeight) {
         canvas.width = targetWidth;
         canvas.height = targetHeight;
-      }
-
-      if (!isMobileMode && blurCanvas) {
-        if (blurCanvas.width !== 24 || blurCanvas.height !== 42) {
-          blurCanvas.width = 24;
-          blurCanvas.height = 42;
-        }
-        if (blurCtx) {
-          blurCtx.imageSmoothingEnabled = true;
-          blurCtx.imageSmoothingQuality = 'low';
-        }
       }
 
       cachedCw = canvas.width;
@@ -259,25 +248,37 @@
       return null;
     }
 
-    // Pure geometry math using cachedCw / cachedCh — zero DOM reads
-    function drawBitmapCover(bmp, alpha) {
+    // Full-bleed cover with vertical window pan (panStart -> panEnd) & subtle zoom (zoomStart -> zoomEnd)
+    function drawBitmapCover(bmp, alpha, frameVal) {
       const dims = getBitmapSize(bmp);
       if (!dims || cachedCw === 0 || cachedCh === 0) return;
+
+      const rawProgress = clamp01(((frameVal || currentFrame) - 1) / Math.max(1, totalFrames - 1));
+      const easedProgress = easeInOutCubic(rawProgress);
+
+      const zoomStart = typeof currentProfile.zoomStart === 'number' ? currentProfile.zoomStart : 1.0;
+      const zoomEnd = typeof currentProfile.zoomEnd === 'number' ? currentProfile.zoomEnd : 1.06;
+      const zoom = zoomStart + (zoomEnd - zoomStart) * easedProgress;
+
+      const panStart = typeof currentProfile.panStart === 'number' ? currentProfile.panStart : (isMobileMode ? 0.5 : 0.30);
+      const panEnd = typeof currentProfile.panEnd === 'number' ? currentProfile.panEnd : (isMobileMode ? 0.5 : 0.70);
+      const panFraction = panStart + (panEnd - panStart) * easedProgress;
 
       const canvasRatio = cachedCw / cachedCh;
       const imageRatio = dims.w / dims.h;
 
       let drawWidth, drawHeight, offsetX, offsetY;
       if (canvasRatio > imageRatio) {
-        drawWidth = cachedCw;
-        drawHeight = cachedCw / imageRatio;
-        offsetX = 0;
-        offsetY = (cachedCh - drawHeight) / 2;
-      } else {
-        drawWidth = cachedCh * imageRatio;
-        drawHeight = cachedCh;
+        drawWidth = cachedCw * zoom;
+        drawHeight = drawWidth / imageRatio;
         offsetX = (cachedCw - drawWidth) / 2;
-        offsetY = 0;
+        const idealOffsetY = -(panFraction * drawHeight - cachedCh / 2);
+        offsetY = Math.min(0, Math.max(cachedCh - drawHeight, idealOffsetY));
+      } else {
+        drawHeight = cachedCh * zoom;
+        drawWidth = drawHeight * imageRatio;
+        offsetX = (cachedCw - drawWidth) / 2;
+        offsetY = (cachedCh - drawHeight) / 2;
       }
 
       const intW = Math.round(drawWidth);
@@ -299,24 +300,13 @@
       const bmpA = getNearestBitmap(floorIdx);
       if (!bmpA) return false;
 
-      drawBitmapCover(bmpA, 1);
+      drawBitmapCover(bmpA, 1, clamped);
       const hasBlend = ceilIdx !== floorIdx && frac > 0.015 && frac < 0.985;
       const bmpB = hasBlend ? getNearestBitmap(ceilIdx) : null;
       if (bmpB && bmpB !== bmpA) {
-        drawBitmapCover(bmpB, frac);
+        drawBitmapCover(bmpB, frac, clamped);
       }
       ctx.globalAlpha = 1;
-
-      // Mirror frame onto tiny 24x42 desktop ambient backdrop canvas (GPU bilinear upscale -> 60fps)
-      if (!isMobileMode && blurCtx && blurCanvas) {
-        blurCtx.globalAlpha = 1;
-        blurCtx.drawImage(bmpA, 0, 0, blurCanvas.width, blurCanvas.height);
-        if (bmpB && bmpB !== bmpA) {
-          blurCtx.globalAlpha = frac;
-          blurCtx.drawImage(bmpB, 0, 0, blurCanvas.width, blurCanvas.height);
-        }
-        blurCtx.globalAlpha = 1;
-      }
 
       return true;
     }
@@ -407,12 +397,6 @@
         }
         if (fallbackPic && !fallbackPic.classList.contains('hidden')) {
           fallbackPic.classList.add('hidden');
-        }
-        if (!isMobileMode && blurCanvas && !blurCanvas.classList.contains('is-ready')) {
-          blurCanvas.classList.add('is-ready');
-        }
-        if (!isMobileMode && blurFallbackPic && !blurFallbackPic.classList.contains('hidden')) {
-          blurFallbackPic.classList.add('hidden');
         }
       }
       updateTextStages(frameVal);
@@ -510,12 +494,8 @@
     // Immediate canvas setup + poster paint
     resizeCanvas();
     if (getBitmapSize(fallbackImg)) {
-      drawBitmapCover(fallbackImg, 1);
+      drawBitmapCover(fallbackImg, 1, currentFrame);
       canvas.classList.add('is-ready');
-      if (!isMobileMode && blurCtx && blurCanvas) {
-        blurCtx.drawImage(fallbackImg, 0, 0, blurCanvas.width, blurCanvas.height);
-        blurCanvas.classList.add('is-ready');
-      }
     }
 
     function startFrameSequence() {

@@ -713,6 +713,13 @@ html[dir="ltr"] .nav-link {
   z-index: 1000;
 }
 
+.home-hero-page .site-header {
+  background: rgba(255, 255, 255, 0.86);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border-bottom: 1px solid rgba(197, 160, 89, 0.16);
+}
+
 /* ==========================================================================
    Hero Section & Sticky Scroll-Driven 3-Stage Motion Architecture
    ========================================================================== */
@@ -752,40 +759,7 @@ html[dir="ltr"] .nav-link {
   background-color: var(--dark-950);
 }
 
-/* Desktop Blurred Backdrop Layer behind Hybrid 9:16 Frame */
-.hero-backdrop-blur,
-.hero-blur-canvas {
-  display: none;
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  pointer-events: none;
-}
-
-.hero-blur-img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  transform: scale(1.12);
-  filter: blur(22px) brightness(0.42) saturate(1.15);
-}
-
-.hero-backdrop-blur.hidden {
-  opacity: 0;
-}
-
-.hero-blur-canvas {
-  opacity: 0;
-  transform: scale(1.08);
-  transition: opacity 0.35s ease;
-}
-
-.hero-blur-canvas.is-ready {
-  opacity: 0.45;
-}
-
-/* Fallback Poster Picture inside Portrait Frame */
+/* Fallback Poster Picture: fills stage immediately on initial paint */
 .hero-fallback-pic {
   display: block;
   position: absolute;
@@ -808,11 +782,11 @@ html[dir="ltr"] .nav-link {
   width: 100%;
   height: 100%;
   object-fit: cover;
-  object-position: center;
+  object-position: center 30%;
   filter: brightness(0.9) contrast(1.04);
 }
 
-/* Canvas: fills portrait frame on desktop, full stage on mobile */
+/* Single Full-Bleed Canvas: 100% width x 100svh on all devices */
 .hero-canvas {
   position: absolute;
   inset: 0;
@@ -829,15 +803,21 @@ html[dir="ltr"] .nav-link {
   opacity: 1;
 }
 
-/* Dark Scrim / Gradient Overlay */
+/* Directional Dark Scrim behind Text Side fading smoothly toward image center */
 .hero-gradient-overlay {
   position: absolute;
   inset: 0;
   z-index: 3;
   pointer-events: none;
   background:
-    radial-gradient(circle at 30% 45%, rgba(14, 16, 21, 0.35) 0%, rgba(14, 16, 21, 0.78) 85%),
-    linear-gradient(to top, rgba(14, 16, 21, 0.85) 0%, rgba(14, 16, 21, 0.3) 40%, rgba(14, 16, 21, 0.45) 100%);
+    linear-gradient(to left, rgba(14, 16, 21, 0.88) 0%, rgba(14, 16, 21, 0.72) 38%, rgba(14, 16, 21, 0.22) 72%, rgba(14, 16, 21, 0.06) 100%),
+    linear-gradient(to top, rgba(14, 16, 21, 0.78) 0%, rgba(14, 16, 21, 0.16) 28%, rgba(14, 16, 21, 0.32) 100%);
+}
+
+html[dir="ltr"] .hero-gradient-overlay {
+  background:
+    linear-gradient(to right, rgba(14, 16, 21, 0.88) 0%, rgba(14, 16, 21, 0.72) 38%, rgba(14, 16, 21, 0.22) 72%, rgba(14, 16, 21, 0.06) 100%),
+    linear-gradient(to top, rgba(14, 16, 21, 0.78) 0%, rgba(14, 16, 21, 0.16) 28%, rgba(14, 16, 21, 0.32) 100%);
 }
 
 /* Luxury Gold Preloader Bar (sits right under fixed header edge) */
@@ -865,9 +845,10 @@ html[dir="ltr"] .nav-link {
   pointer-events: none;
 }
 
-/* Stages Viewport: z-index auto on mobile so frame(1) < overlay(3) < text(5) stack cleanly */
+/* Stages Viewport */
 .hero-stages-viewport {
-  position: static;
+  position: relative;
+  z-index: 4;
   width: 100%;
   height: 100%;
   padding-top: var(--header-total-height, 142px);
@@ -877,29 +858,11 @@ html[dir="ltr"] .nav-link {
 }
 
 .hero-stages-container {
-  position: static;
+  position: relative;
   width: 100%;
   height: 100%;
   display: flex;
   align-items: center;
-}
-
-.hero-hybrid-grid {
-  width: 100%;
-  height: 100%;
-  display: flex;
-  align-items: center;
-}
-
-/* Portrait Frame: full-bleed behind gradient overlay on <=1024px */
-.hero-portrait-frame {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  z-index: 1;
-  overflow: hidden;
-  pointer-events: none;
 }
 
 .hero-stages-track {
@@ -909,41 +872,6 @@ html[dir="ltr"] .nav-link {
   height: 100%;
   display: flex;
   align-items: center;
-}
-
-/* Desktop Hybrid Layout (>=1025px): 9:16 Portrait Card + Side Narrative + Blurred Backdrop */
-@media (min-width: 1025px) {
-  .hero-backdrop-blur,
-  .hero-blur-canvas {
-    display: block;
-  }
-  .hero-stages-viewport {
-    z-index: 4;
-    padding-top: calc(var(--header-total-height, 136px) + 0.75rem);
-    padding-bottom: 2rem;
-  }
-  .hero-hybrid-grid {
-    display: grid;
-    grid-template-columns: minmax(0, 1.15fr) auto;
-    align-items: center;
-    gap: clamp(2rem, 4vw, 4.5rem);
-  }
-  .hero-portrait-frame {
-    position: relative;
-    inset: auto;
-    height: min(85vh, calc(100vh - var(--header-total-height, 136px) - 2.5rem));
-    width: auto;
-    aspect-ratio: 9 / 16;
-    max-width: min(44vw, 540px);
-    z-index: 5;
-    border-radius: 22px;
-    border: 1px solid rgba(197, 160, 89, 0.52);
-    box-shadow: 0 28px 70px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(255, 255, 255, 0.08) inset;
-    background-color: var(--dark-900);
-  }
-  .hero-text-stage {
-    max-width: 100%;
-  }
 }
 
 /* Individual Text Stages: mutually exclusive opacity 0 <-> 1, driven by currentFrame */
@@ -4364,46 +4292,58 @@ html[dir="ltr"] .mockup-nav-next {
 /* ==========================================================================
    Cookie Consent Banner Component
    ========================================================================== */
+/* Compact Corner Cookie Consent Banner (never blocks hero text or CTAs) */
 .cookie-consent-banner {
   position: fixed;
-  bottom: 1.5rem;
-  left: 50%;
-  transform: translateX(-50%) translateY(30px);
+  bottom: 1.25rem;
+  right: 1.25rem;
+  left: auto;
+  transform: translate3d(0, 24px, 0);
   width: calc(100% - 2.5rem);
-  max-width: 820px;
-  background: rgba(14, 16, 21, 0.95);
+  max-width: 340px;
+  background: rgba(14, 16, 21, 0.94);
   border: 1px solid rgba(197, 160, 89, 0.35);
   border-radius: var(--radius-md);
-  box-shadow: 0 15px 40px rgba(0, 0, 0, 0.6);
+  box-shadow: 0 15px 40px rgba(0, 0, 0, 0.55);
   backdrop-filter: blur(14px);
   -webkit-backdrop-filter: blur(14px);
-  padding: 1.1rem 1.5rem;
-  z-index: 999;
+  padding: 0.9rem 1.05rem;
+  z-index: 930;
   opacity: 0;
   visibility: hidden;
-  transition: opacity 0.35s ease, transform 0.35s cubic-bezier(0.16, 1, 0.3, 1), visibility 0.35s ease;
+  transition: opacity 0.3s ease, transform 0.35s cubic-bezier(0.16, 1, 0.3, 1), visibility 0.3s ease;
 }
 
 .cookie-consent-banner.visible {
   opacity: 1;
   visibility: visible;
-  transform: translateX(-50%) translateY(0);
+  transform: translate3d(0, 0, 0);
 }
 
 .cookie-consent-inner {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 1.5rem;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.75rem;
 }
 
 .cookie-consent-text {
   display: flex;
-  align-items: center;
-  gap: 1rem;
+  align-items: flex-start;
+  gap: 0.65rem;
   color: #D1D5DB;
-  font-size: 0.9rem;
-  line-height: 1.6;
+  font-size: 0.8rem;
+  line-height: 1.5;
+}
+
+.cookie-consent-actions {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.cookie-consent-actions .btn {
+  padding: 0.45rem 1rem;
+  font-size: 0.82rem;
 }
 
 .cookie-consent-icon {
