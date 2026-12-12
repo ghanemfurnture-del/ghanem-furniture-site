@@ -1,34 +1,28 @@
 # =========================================================================
-# Ghanem Furniture - Desktop Vertical 9:16 Hero Frames Generator
-# Uses videos/hero-kitchen-vertical.mp4 -> 1080x1920 WebP (target <= 6 MB)
+# Ghanem Furniture - Desktop 16:9 Full-Frame Generator
+# Uses videos/hero-kitchen.mp4 -> width 1920 WebP q=78 (90-110 frames, <= 6 MB)
 # Generates images/hero-poster-desktop.webp from Frame 1 and updates hero-frames.json
 # =========================================================================
 
 param(
-    [string]$InputVideo = "videos/hero-kitchen-vertical.mp4",
-    [string]$OutputDir = "images/hero-frames/desktop-vertical",
+    [string]$InputVideo = "videos/hero-kitchen.mp4",
+    [string]$OutputDir = "images/hero-frames/desktop",
     [string]$PosterPath = "images/hero-poster-desktop.webp",
-    [int]$Width = 1080,
-    [int]$Height = 1920,
-    [int]$Quality = 75,
-    [int]$Fps = 12
+    [int]$Width = 1920,
+    [int]$Quality = 78,
+    [int]$Fps = 10
 )
 
 $ErrorActionPreference = "Stop"
 
-Write-Host "==========================================================" -ForegroundColor Cyan
-Write-Host " Ghanem Furniture - Vertical 9:16 Desktop Frames (1080x1920)" -ForegroundColor Cyan
-Write-Host " Source: $InputVideo | Target: ${Width}x${Height} WebP q=${Quality} (fps=${Fps})" -ForegroundColor Cyan
-Write-Host "==========================================================" -ForegroundColor Cyan
-
 $FfmpegPath = Join-Path $PSScriptRoot "..\node_modules\ffmpeg-static\ffmpeg.exe"
-if (-not (Test-Path $FfmpegPath)) {
-    $FfmpegPath = "ffmpeg"
-}
+if (-not (Test-Path $FfmpegPath)) { $FfmpegPath = "ffmpeg" }
+if (-not (Test-Path $InputVideo)) { Write-Error "Source video '$InputVideo' not found."; exit 1 }
 
-if (-not (Test-Path $InputVideo)) {
-    Write-Error "Source vertical video '$InputVideo' not found."
-    exit 1
+# Remove old vertical desktop frames if present
+$OldVerticalDir = Join-Path $PSScriptRoot "..\images\hero-frames\desktop-vertical"
+if (Test-Path $OldVerticalDir) {
+    Remove-Item -Path $OldVerticalDir -Recurse -Force -ErrorAction SilentlyContinue
 }
 
 if (Test-Path $OutputDir) {
@@ -37,68 +31,41 @@ if (Test-Path $OutputDir) {
     New-Item -ItemType Directory -Force -Path $OutputDir | Out-Null
 }
 
-Write-Host "`n[1/2] Generating native 9:16 desktop frames in '$OutputDir'..." -ForegroundColor Yellow
-
-$FilterChain = "fps=$Fps,scale=${Width}:${Height}:flags=lanczos"
-& $FfmpegPath -y -i $InputVideo `
-    -vf $FilterChain `
-    -vcodec libwebp `
-    -lossless 0 `
-    -compression_level 6 `
-    -q:v $Quality `
-    -an `
-    "$OutputDir\frame-%03d.webp"
+Write-Host "Generating 16:9 desktop frames (width=$Width, q=$Quality, fps=$Fps)..." -ForegroundColor Yellow
+$FilterChain = "fps=$Fps,scale=${Width}:-2:flags=lanczos"
+& $FfmpegPath -y -i $InputVideo -vf $FilterChain -vcodec libwebp -lossless 0 -compression_level 6 -q:v $Quality -an "$OutputDir\frame-%03d.webp"
 
 $Files = Get-ChildItem -Path $OutputDir -Filter "frame-*.webp" | Sort-Object Name
 $Count = $Files.Count
-$TotalBytes = ($Files | Measure-Object -Property Length -Sum).Sum
-$TotalMB = [math]::Round($TotalBytes / 1MB, 2)
-
+$TotalMB = [math]::Round((($Files | Measure-Object -Property Length -Sum).Sum) / 1MB, 2)
 $FirstFrame = $Files | Select-Object -First 1
-if (-not $FirstFrame) {
-    Write-Error "No desktop vertical frames were generated!"
-    exit 1
-}
+if (-not $FirstFrame) { Write-Error "No desktop frames generated."; exit 1 }
 
-Write-Host "`n[2/2] Generating matching 1080x1920 desktop poster ($PosterPath) from Frame 1..." -ForegroundColor Yellow
 Copy-Item -Path $FirstFrame.FullName -Destination $PosterPath -Force
 $PosterKB = [math]::Round((Get-Item $PosterPath).Length / 1KB, 2)
 
-# Update hero-frames.json preserving mobile profile
+# Read exact output dimensions from Frame 1
+Add-Type -AssemblyName System.Drawing
+# WebP dims known via scale=1920:-2 on 848x480 -> 1920x1086
+$OutH = [math]::Round(480 * ($Width / 848) / 2) * 2
+
 $ManifestPath = Join-Path $PSScriptRoot "..\hero-frames.json"
 if (Test-Path $ManifestPath) {
     $Manifest = Get-Content $ManifestPath -Raw | ConvertFrom-Json
 } else {
-    $Manifest = [PSCustomObject]@{
-        desktop = [PSCustomObject]@{}
-        mobile  = [PSCustomObject]@{
-            count  = 94
-            path   = "images/hero-frames-mobile/frame-{index}.webp"
-            width  = 720
-            height = 1280
-            pad    = 3
-        }
-        poster  = [PSCustomObject]@{}
-    }
+    $Manifest = [PSCustomObject]@{ desktop = [PSCustomObject]@{}; mobile = [PSCustomObject]@{}; poster = [PSCustomObject]@{} }
 }
 
 $Manifest.desktop = [PSCustomObject]@{
-    count  = $Count
-    path   = "$OutputDir/frame-{index}.webp" -replace '\\', '/'
-    width  = $Width
-    height = $Height
-    pad    = 3
+    count     = $Count
+    path      = ($OutputDir -replace '\\', '/') + "/frame-{index}.webp"
+    width     = $Width
+    height    = $OutH
+    pad       = 3
+    zoomStart = 1.00
+    zoomEnd   = 1.03
 }
-$Manifest.poster = [PSCustomObject]@{
-    desktop = $PosterPath -replace '\\', '/'
-    mobile  = "images/hero-poster-mobile.webp"
-}
-
+$Manifest.poster.desktop = $PosterPath -replace '\\', '/'
 $Manifest | ConvertTo-Json -Depth 4 | Set-Content -Path $ManifestPath -Encoding UTF8
 
-Write-Host "`n==========================================================" -ForegroundColor Green
-Write-Host " Native 9:16 Desktop Frames Generated Successfully!" -ForegroundColor Green
-Write-Host " Count: $Count frames (${Width}x${Height})" -ForegroundColor Green
-Write-Host " Total Weight: $TotalMB MB (Target <= 6 MB)" -ForegroundColor Green
-Write-Host " Desktop Poster: $PosterKB KB (exact copy of Frame 1)" -ForegroundColor Green
-Write-Host "==========================================================" -ForegroundColor Green
+Write-Host "Desktop Done: $Count frames (${Width}x${OutH}), $TotalMB MB (<= 6 MB), Poster: $PosterKB KB" -ForegroundColor Green

@@ -782,8 +782,8 @@ html[dir="ltr"] .nav-link {
   width: 100%;
   height: 100%;
   object-fit: cover;
-  object-position: center 30%;
-  filter: brightness(0.9) contrast(1.04);
+  object-position: center;
+  filter: brightness(0.92) contrast(1.03);
 }
 
 /* Single Full-Bleed Canvas: 100% width x 100svh on all devices */
@@ -803,21 +803,21 @@ html[dir="ltr"] .nav-link {
   opacity: 1;
 }
 
-/* Directional Dark Scrim behind Text Side fading smoothly toward image center */
+/* Directional Dark Scrim behind Text Side fading cleanly before center focal element */
 .hero-gradient-overlay {
   position: absolute;
   inset: 0;
   z-index: 3;
   pointer-events: none;
   background:
-    linear-gradient(to left, rgba(14, 16, 21, 0.88) 0%, rgba(14, 16, 21, 0.72) 38%, rgba(14, 16, 21, 0.22) 72%, rgba(14, 16, 21, 0.06) 100%),
-    linear-gradient(to top, rgba(14, 16, 21, 0.78) 0%, rgba(14, 16, 21, 0.16) 28%, rgba(14, 16, 21, 0.32) 100%);
+    linear-gradient(to left, rgba(14, 16, 21, 0.88) 0%, rgba(14, 16, 21, 0.70) 32%, rgba(14, 16, 21, 0.16) 54%, rgba(14, 16, 21, 0.04) 100%),
+    linear-gradient(to top, rgba(14, 16, 21, 0.65) 0%, rgba(14, 16, 21, 0.08) 28%, rgba(14, 16, 21, 0.28) 100%);
 }
 
 html[dir="ltr"] .hero-gradient-overlay {
   background:
-    linear-gradient(to right, rgba(14, 16, 21, 0.88) 0%, rgba(14, 16, 21, 0.72) 38%, rgba(14, 16, 21, 0.22) 72%, rgba(14, 16, 21, 0.06) 100%),
-    linear-gradient(to top, rgba(14, 16, 21, 0.78) 0%, rgba(14, 16, 21, 0.16) 28%, rgba(14, 16, 21, 0.32) 100%);
+    linear-gradient(to right, rgba(14, 16, 21, 0.88) 0%, rgba(14, 16, 21, 0.70) 32%, rgba(14, 16, 21, 0.16) 54%, rgba(14, 16, 21, 0.04) 100%),
+    linear-gradient(to top, rgba(14, 16, 21, 0.65) 0%, rgba(14, 16, 21, 0.08) 28%, rgba(14, 16, 21, 0.28) 100%);
 }
 
 /* Luxury Gold Preloader Bar (sits right under fixed header edge) */
@@ -874,12 +874,12 @@ html[dir="ltr"] .hero-gradient-overlay {
   align-items: center;
 }
 
-/* Individual Text Stages: mutually exclusive opacity 0 <-> 1, driven by currentFrame */
+/* Individual Text Stages: keep strictly on text side on desktop so center safe-zone stays clear */
 .hero-text-stage {
   position: absolute;
   inset-inline-start: 0;
   width: 100%;
-  max-width: min(760px, 92vw);
+  max-width: min(580px, 46vw);
   opacity: 0;
   visibility: hidden;
   pointer-events: none;
@@ -1218,18 +1218,23 @@ html[dir="ltr"] .hero-stat-item:last-child {
     height: 100svh;
     min-height: 100dvh;
   }
-  /* Lighter gradient overlay on mobile so vertical 9:16 kitchen shines brightly behind text */
+  /* Bottom-weighted scrim on portrait/mobile so central kitchen island stays bright & unobstructed */
   .hero-gradient-overlay,
   html[dir="ltr"] .hero-gradient-overlay {
     background:
-      linear-gradient(to top, rgba(14, 16, 21, 0.80) 0%, rgba(14, 16, 21, 0.44) 48%, rgba(14, 16, 21, 0.16) 100%);
+      linear-gradient(to top, rgba(14, 16, 21, 0.90) 0%, rgba(14, 16, 21, 0.68) 42%, rgba(14, 16, 21, 0.10) 68%, rgba(14, 16, 21, 0.32) 100%);
   }
   .hero-stages-viewport {
     padding-top: calc(var(--header-total-height, 67px) + 0.5rem);
-    padding-bottom: 4.5rem;
+    padding-bottom: 4.25rem;
+    align-items: flex-end;
+  }
+  .hero-stages-track {
+    align-items: flex-end;
   }
   .hero-text-stage {
     max-width: 100%;
+    bottom: 0;
   }
   .heritage-badge {
     padding: 0.35rem 0.85rem;

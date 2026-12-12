@@ -47,13 +47,13 @@
   <meta name="theme-color" content="#0e1015">
   <link rel="icon" type="image/svg+xml" href="images/favicon.svg">
 
-  <!-- Preload Critical Resources for Faster LCP -->
-  <link rel="preload" as="image" href="images/hero-poster-mobile.webp" media="(max-width: 1024px)" fetchpriority="high">
-  <link rel="preload" as="image" href="images/hero-poster-desktop.webp" media="(min-width: 1025px)" fetchpriority="high">
-  <link rel="preload" as="style" href="css/style.css?v=2e71a90c">
+  <!-- Preload Critical Resources for Faster LCP (by aspect-ratio / orientation) -->
+  <link rel="preload" as="image" href="images/hero-poster-mobile.webp" media="(orientation: portrait)" fetchpriority="high">
+  <link rel="preload" as="image" href="images/hero-poster-desktop.webp" media="(orientation: landscape)" fetchpriority="high">
+  <link rel="preload" as="style" href="css/style.css?v=a2ba1fed">
 
   <!-- Stylesheet -->
-  <link rel="stylesheet" href="css/style.css?v=2e71a90c">
+  <link rel="stylesheet" href="css/style.css?v=a2ba1fed">
 
   <!-- Structured Data (JSON-LD) - Schema.org LocalBusiness / HomeGoodsStore -->
   <script type="application/ld+json">
@@ -442,9 +442,9 @@ src="https://www.facebook.com/tr?id=38373061858975722&ev=PageView&noscript=1"
     <div class="hero-stage" id="heroStage">
       <div class="hero-bg-wrapper">
         <picture class="hero-fallback-pic" id="heroFallbackPicture">
-          <source media="(max-width: 1024px)" srcset="images/hero-poster-mobile.webp" type="image/webp">
-          <source media="(min-width: 1025px)" srcset="images/hero-poster-desktop.webp" type="image/webp">
-          <img src="images/hero-poster-desktop.webp" alt="أفخم المطابخ والأثاث الراقي - Ghanem Furniture" class="hero-fallback-img" id="heroFallbackImg" width="1080" height="1920" fetchpriority="high" decoding="async">
+          <source media="(orientation: portrait)" srcset="images/hero-poster-mobile.webp" type="image/webp">
+          <source media="(orientation: landscape)" srcset="images/hero-poster-desktop.webp" type="image/webp">
+          <img src="images/hero-poster-desktop.webp" alt="أفخم المطابخ والأثاث الراقي - Ghanem Furniture" class="hero-fallback-img" id="heroFallbackImg" width="1920" height="1086" fetchpriority="high" decoding="async">
         </picture>
         <canvas id="heroCanvas" class="hero-canvas"></canvas>
         <div class="hero-gradient-overlay"></div>
@@ -1337,7 +1337,7 @@ src="https://www.facebook.com/tr?id=38373061858975722&ev=PageView&noscript=1"
   <script src="js/vendor/gsap.min.js?v=9d6dd349" defer></script>
   <script src="js/vendor/ScrollTrigger.min.js?v=c1f5b4a2" defer></script>
   <script src="js/vendor/lenis.min.js?v=7625964e" defer></script>
-  <script src="js/hero-scroll.js?v=42c6507c" defer></script>
+  <script src="js/hero-scroll.js?v=28f91d76" defer></script>
   <script src="js/motion.js?v=4b9b1d52" defer></script>
 </body>
 

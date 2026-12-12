@@ -18,18 +18,22 @@
 
   const FALLBACK_MANIFEST = {
     desktop: {
-      count: 94,
-      path: 'images/hero-frames/desktop-vertical/frame-{index}.webp',
-      width: 1080,
-      height: 1920,
-      pad: 3
+      count: 100,
+      path: 'images/hero-frames/desktop/frame-{index}.webp',
+      width: 1920,
+      height: 1086,
+      pad: 3,
+      zoomStart: 1.00,
+      zoomEnd: 1.03
     },
     mobile: {
-      count: 94,
+      count: 100,
       path: 'images/hero-frames-mobile/frame-{index}.webp',
-      width: 720,
-      height: 1280,
-      pad: 3
+      width: 270,
+      height: 480,
+      pad: 3,
+      zoomStart: 1.00,
+      zoomEnd: 1.03
     }
   };
 
@@ -156,11 +160,13 @@
     }
 
     const manifest = await loadFramesManifest();
-    // <= 1024px uses 720x1280 vertical frames; >= 1025px desktop hybrid uses 1080x1920 vertical frames
-    const mobileMQ = window.matchMedia('(max-width: 1024px)');
-    let isMobileMode = mobileMQ.matches;
-    let currentProfile = isMobileMode ? manifest.mobile : manifest.desktop;
-    let totalFrames = currentProfile.count || 94;
+    // Select frame set by screen aspect-ratio / orientation (portrait -> 9:16 crop, landscape -> 16:9 full)
+    const portraitMQ = window.matchMedia('(orientation: portrait)');
+    const touchSmallMQ = window.matchMedia('(max-width: 768px)');
+    let isPortraitMode = portraitMQ.matches || (window.innerWidth < window.innerHeight);
+    let isMobileMode = touchSmallMQ.matches;
+    let currentProfile = isPortraitMode ? manifest.mobile : manifest.desktop;
+    let totalFrames = currentProfile.count || 100;
     let bitmaps = new Array(totalFrames);
     let loadedCount = 0;
 
@@ -193,17 +199,9 @@
       const displayWidth = Math.max(1, Math.round(rect.width || window.innerWidth));
       const displayHeight = Math.max(1, Math.round(rect.height || window.innerHeight));
 
-      const frameW = currentProfile.width || (isMobileMode ? 720 : 1080);
-      const frameH = currentProfile.height || (isMobileMode ? 1280 : 1920);
-      const rawDpr = Math.min(window.devicePixelRatio || 1, isMobileMode ? 2 : 1.5);
-      const maxScaleW = (frameW * 1.2) / displayWidth;
-      const maxScaleH = (frameH * 1.2) / displayHeight;
-      const effectiveDpr = isMobileMode
-        ? Math.max(1, Math.min(rawDpr, maxScaleW, maxScaleH))
-        : rawDpr;
-
-      const targetWidth = Math.round(displayWidth * effectiveDpr);
-      const targetHeight = Math.round(displayHeight * effectiveDpr);
+      const rawDpr = Math.min(window.devicePixelRatio || 1, isPortraitMode ? 1.5 : 1.5);
+      const targetWidth = Math.round(displayWidth * rawDpr);
+      const targetHeight = Math.round(displayHeight * rawDpr);
 
       if (canvas.width !== targetWidth || canvas.height !== targetHeight) {
         canvas.width = targetWidth;
@@ -248,7 +246,7 @@
       return null;
     }
 
-    // Full-bleed cover with vertical window pan (panStart -> panEnd) & subtle zoom (zoomStart -> zoomEnd)
+    // Standard centered cover draw with subtle 1.00 -> 1.03 zoom (no vertical pan)
     function drawBitmapCover(bmp, alpha, frameVal) {
       const dims = getBitmapSize(bmp);
       if (!dims || cachedCw === 0 || cachedCh === 0) return;
@@ -256,30 +254,24 @@
       const rawProgress = clamp01(((frameVal || currentFrame) - 1) / Math.max(1, totalFrames - 1));
       const easedProgress = easeInOutCubic(rawProgress);
 
-      const zoomStart = typeof currentProfile.zoomStart === 'number' ? currentProfile.zoomStart : 1.0;
-      const zoomEnd = typeof currentProfile.zoomEnd === 'number' ? currentProfile.zoomEnd : 1.06;
+      const zoomStart = typeof currentProfile.zoomStart === 'number' ? currentProfile.zoomStart : 1.00;
+      const zoomEnd = typeof currentProfile.zoomEnd === 'number' ? currentProfile.zoomEnd : 1.03;
       const zoom = zoomStart + (zoomEnd - zoomStart) * easedProgress;
-
-      const panStart = typeof currentProfile.panStart === 'number' ? currentProfile.panStart : (isMobileMode ? 0.5 : 0.30);
-      const panEnd = typeof currentProfile.panEnd === 'number' ? currentProfile.panEnd : (isMobileMode ? 0.5 : 0.70);
-      const panFraction = panStart + (panEnd - panStart) * easedProgress;
 
       const canvasRatio = cachedCw / cachedCh;
       const imageRatio = dims.w / dims.h;
 
-      let drawWidth, drawHeight, offsetX, offsetY;
+      let drawWidth, drawHeight;
       if (canvasRatio > imageRatio) {
         drawWidth = cachedCw * zoom;
         drawHeight = drawWidth / imageRatio;
-        offsetX = (cachedCw - drawWidth) / 2;
-        const idealOffsetY = -(panFraction * drawHeight - cachedCh / 2);
-        offsetY = Math.min(0, Math.max(cachedCh - drawHeight, idealOffsetY));
       } else {
         drawHeight = cachedCh * zoom;
         drawWidth = drawHeight * imageRatio;
-        offsetX = (cachedCw - drawWidth) / 2;
-        offsetY = (cachedCh - drawHeight) / 2;
       }
+
+      const offsetX = (cachedCw - drawWidth) / 2;
+      const offsetY = (cachedCh - drawHeight) / 2;
 
       const intW = Math.round(drawWidth);
       const intH = Math.round(drawHeight);
@@ -668,11 +660,12 @@
       updateHeaderDimensions();
       resizeCanvas();
 
-      const nowMobile = mobileMQ.matches;
-      if (nowMobile !== isMobileMode) {
-        isMobileMode = nowMobile;
-        currentProfile = isMobileMode ? manifest.mobile : manifest.desktop;
-        totalFrames = currentProfile.count || 120;
+      const nowPortrait = portraitMQ.matches || (window.innerWidth < window.innerHeight);
+      isMobileMode = touchSmallMQ.matches;
+      if (nowPortrait !== isPortraitMode) {
+        isPortraitMode = nowPortrait;
+        currentProfile = isPortraitMode ? manifest.mobile : manifest.desktop;
+        totalFrames = currentProfile.count || 100;
         bitmaps = new Array(totalFrames);
         loadedCount = 0;
         startFrameSequence();
