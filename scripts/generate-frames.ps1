@@ -8,9 +8,9 @@ param(
     [string]$InputVideo = "videos/hero-kitchen.mp4",
     [string]$OutputDir = "images/hero-frames/desktop",
     [string]$PosterPath = "images/hero-poster-desktop.webp",
-    [int]$Width = 1920,
+    [int]$MaxWidth = 1920,
     [int]$Quality = 78,
-    [int]$Fps = 10
+    [double]$Fps = 12.5
 )
 
 $ErrorActionPreference = "Stop"
@@ -18,6 +18,19 @@ $ErrorActionPreference = "Stop"
 $FfmpegPath = Join-Path $PSScriptRoot "..\node_modules\ffmpeg-static\ffmpeg.exe"
 if (-not (Test-Path $FfmpegPath)) { $FfmpegPath = "ffmpeg" }
 if (-not (Test-Path $InputVideo)) { Write-Error "Source video '$InputVideo' not found."; exit 1 }
+
+# Probe source dimensions from ffmpeg output
+$prevEAP = $ErrorActionPreference
+$ErrorActionPreference = "Continue"
+$ProbeOut = (& $FfmpegPath -i $InputVideo 2>&1) | Out-String
+$ErrorActionPreference = $prevEAP
+$SrcW = 1920; $SrcH = 1080
+if ($ProbeOut -match 'Video:.*?,\s*(\d{3,5})x(\d{3,5})') {
+    $SrcW = [int]$Matches[1]
+    $SrcH = [int]$Matches[2]
+}
+$OutW = [math]::Min($MaxWidth, $SrcW)
+$OutH = [math]::Round($SrcH * ($OutW / $SrcW) / 2) * 2
 
 # Remove old vertical desktop frames if present
 $OldVerticalDir = Join-Path $PSScriptRoot "..\images\hero-frames\desktop-vertical"
@@ -31,8 +44,12 @@ if (Test-Path $OutputDir) {
     New-Item -ItemType Directory -Force -Path $OutputDir | Out-Null
 }
 
-Write-Host "Generating 16:9 desktop frames (width=$Width, q=$Quality, fps=$Fps)..." -ForegroundColor Yellow
-$FilterChain = "fps=$Fps,scale=${Width}:-2:flags=lanczos"
+Write-Host "Generating 16:9 desktop frames (${OutW}x${OutH}, q=$Quality, fps=$Fps)..." -ForegroundColor Yellow
+$FilterChain = if ($OutW -eq $SrcW -and $OutH -eq $SrcH) {
+    "fps=$Fps"
+} else {
+    "fps=$Fps,scale=${OutW}:${OutH}:flags=lanczos"
+}
 & $FfmpegPath -y -i $InputVideo -vf $FilterChain -vcodec libwebp -lossless 0 -compression_level 6 -q:v $Quality -an "$OutputDir\frame-%03d.webp"
 
 $Files = Get-ChildItem -Path $OutputDir -Filter "frame-*.webp" | Sort-Object Name
@@ -44,11 +61,6 @@ if (-not $FirstFrame) { Write-Error "No desktop frames generated."; exit 1 }
 Copy-Item -Path $FirstFrame.FullName -Destination $PosterPath -Force
 $PosterKB = [math]::Round((Get-Item $PosterPath).Length / 1KB, 2)
 
-# Read exact output dimensions from Frame 1
-Add-Type -AssemblyName System.Drawing
-# WebP dims known via scale=1920:-2 on 848x480 -> 1920x1086
-$OutH = [math]::Round(480 * ($Width / 848) / 2) * 2
-
 $ManifestPath = Join-Path $PSScriptRoot "..\hero-frames.json"
 if (Test-Path $ManifestPath) {
     $Manifest = Get-Content $ManifestPath -Raw | ConvertFrom-Json
@@ -59,7 +71,7 @@ if (Test-Path $ManifestPath) {
 $Manifest.desktop = [PSCustomObject]@{
     count     = $Count
     path      = ($OutputDir -replace '\\', '/') + "/frame-{index}.webp"
-    width     = $Width
+    width     = $OutW
     height    = $OutH
     pad       = 3
     zoomStart = 1.00
@@ -68,4 +80,4 @@ $Manifest.desktop = [PSCustomObject]@{
 $Manifest.poster.desktop = $PosterPath -replace '\\', '/'
 $Manifest | ConvertTo-Json -Depth 4 | Set-Content -Path $ManifestPath -Encoding UTF8
 
-Write-Host "Desktop Done: $Count frames (${Width}x${OutH}), $TotalMB MB (<= 6 MB), Poster: $PosterKB KB" -ForegroundColor Green
+Write-Host "Desktop Done: $Count frames (${OutW}x${OutH}), $TotalMB MB (<= 6 MB), Poster: $PosterKB KB" -ForegroundColor Green

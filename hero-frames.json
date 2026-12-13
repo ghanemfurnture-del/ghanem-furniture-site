@@ -3,7 +3,7 @@
                     "count":  100,
                     "path":  "images/hero-frames/desktop/frame-{index}.webp",
                     "width":  1920,
-                    "height":  1086,
+                    "height":  1080,
                     "pad":  3,
                     "zoomStart":  1,
                     "zoomEnd":  1.03
@@ -11,8 +11,8 @@
     "mobile":  {
                    "count":  100,
                    "path":  "images/hero-frames-mobile/frame-{index}.webp",
-                   "width":  270,
-                   "height":  480,
+                   "width":  608,
+                   "height":  1080,
                    "pad":  3,
                    "zoomStart":  1,
                    "zoomEnd":  1.03

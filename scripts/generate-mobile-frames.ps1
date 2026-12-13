@@ -9,7 +9,7 @@ param(
     [string]$OutputDir = "images/hero-frames-mobile",
     [string]$PosterPath = "images/hero-poster-mobile.webp",
     [int]$Quality = 80,
-    [int]$Fps = 10
+    [double]$Fps = 12.5
 )
 
 $ErrorActionPreference = "Stop"
@@ -24,19 +24,24 @@ if (Test-Path $OutputDir) {
     New-Item -ItemType Directory -Force -Path $OutputDir | Out-Null
 }
 
-# Center 9:16 crop from source resolution without upscaling (848x480 -> 270x480)
-$SrcH = 480
-$TargetW = if ($SrcH -ge 1280) { 720 } else { [math]::Floor(($SrcH * 9 / 16) / 2) * 2 }
-$TargetH = if ($SrcH -ge 1280) { 1280 } else { $SrcH }
+# Probe source dimensions dynamically
+$prevEAP = $ErrorActionPreference
+$ErrorActionPreference = "Continue"
+$ProbeOut = (& $FfmpegPath -i $InputVideo 2>&1) | Out-String
+$ErrorActionPreference = $prevEAP
+$SrcH = 1080
+if ($ProbeOut -match 'Video:.*?,\s*(\d{3,5})x(\d{3,5})') {
+    $SrcH = [int]$Matches[2]
+}
+
+# Center 9:16 crop at native source height (e.g. 1920x1080 -> 608x1080) without upscaling
+$CropW = [math]::Round(($SrcH * 9 / 16) / 2) * 2
+$TargetW = $CropW
+$TargetH = $SrcH
 
 Write-Host "Generating mobile 9:16 center crop frames (${TargetW}x${TargetH}, q=$Quality, fps=$Fps, zero upscale)..." -ForegroundColor Yellow
 
-$FilterChain = if ($SrcH -ge 1280) {
-    "fps=$Fps,crop=ih*9/16:ih:(iw-ih*9/16)/2:0,scale=${TargetW}:${TargetH}:flags=lanczos"
-} else {
-    "fps=$Fps,crop=${TargetW}:${TargetH}:(iw-${TargetW})/2:0"
-}
-
+$FilterChain = "fps=$Fps,crop=${CropW}:${SrcH}:(iw-${CropW})/2:0"
 & $FfmpegPath -y -i $InputVideo -vf $FilterChain -vcodec libwebp -lossless 0 -compression_level 6 -q:v $Quality -an "$OutputDir\frame-%03d.webp"
 
 $Files = Get-ChildItem -Path $OutputDir -Filter "frame-*.webp" | Sort-Object Name
